@@ -931,3 +931,36 @@ aside small {
     box-shadow: none !important;
   }
 }
+.wide {
+  overflow: auto;
+  margin: 14px 0;
+}
+.wide td,
+.wide th {
+  padding: 12px;
+}
+.wide input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--accent);
+}
+.evidence {
+  margin: 10px 0;
+  flex-wrap: wrap;
+}
+.tools input {
+  width: min(100%, 220px);
+  margin: 0;
+}
+section.panel .flex,
+section.panel .line,
+dialog .flex {
+  flex-wrap: wrap;
+}
+a {
+  color: var(--accent);
+}
+details form.flex {
+  align-items: center;
+  flex-wrap: wrap;
+}

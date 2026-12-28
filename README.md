@@ -54,13 +54,21 @@ Startup applies Alembic migrations. Back up existing databases before upgrades. 
 
 ## Providers
 
-Open Data sources as administrator. Enter all fields to replace a provider. Save validates structure. Use Sync now to check the actual import. The scheduler runs on startup and at 00:00 UTC while the service is running. Refresh the dashboard to see new results.
+Open Data sources as administrator. Use Configure for the default account or Add account for a separate account, tenant or GitLab instance. A named connection has independent credentials, import history and asset identities. Choose a stable label. To rotate credentials, re-enter all fields on the same connection. Test connection reads the entire scope without saving settings or importing findings. Save validates structure only.
+
+Enabled accounts import on startup and daily at a configurable UTC hour (default midnight). New accounts can import on the next scheduler check. Pausing skips automatic imports. Sync now still works when paused. Check Sync history for in-progress and failed runs. Refresh for current results. Data sources flags snapshots older than 36 hours and shows a reminder within 14 days of the manually entered credential expiry. This is a reminder, not automatic rotation.
 
 * AWS Inspector needs AWS CLI v2 on PATH, comma-separated regions and access keys with inspector2:ListFindings. Environment fallback uses AWS_REGIONS and the CLI credential chain.
 * Defender for Endpoint uses tenant ID, client ID and secret. Environment fallback uses MDE_TENANT, MDE_CLIENT, MDE_SECRET. Configure Machine.Read.All and Vulnerability.Read.All application access.
 * GitLab uses an HTTPS base URL, comma-separated namespace/project paths and a PAT with read_api and access to vulnerability reports. Verify the destination before saving. Environment fallback uses GITLAB_URL (default https://gitlab.com), GITLAB_PROJECTS and GITLAB_TOKEN.
 
-Stored credentials override environment settings. Removing them restores fallback and retains findings. PostgreSQL stores AES-256-GCM encrypted provider documents with a fresh nonce and provider name as associated data. Back up ~/.config/prism/master.key separately. Losing it prevents decryption. Do not share that file.
+Stored credentials override environment settings. Removing credentials retains findings. Only default connections can use environment fallback. PostgreSQL stores AES-256-GCM encrypted provider documents with a fresh nonce and provider name as associated data. Back up ~/.config/prism/master.key separately. Losing it prevents decryption. Do not share that file.
+
+## Catalogue and ownership
+
+Vulnerabilities groups identifiers across providers. Choose CVEs or CWEs, filter by domain, team or lifecycle, and expand an identifier to see assets, references and events. The catalogue counts linked aliases once and keeps source reports separate. It uses the highest observed risk and severity. CVSS, versions and remediation guidance depend on provider evidence. An observation containing multiple identifiers appears under each match and once in CSV exports.
+
+Asset inventory supports team and environment filters. Admins can select up to 5,000 visible assets and assign an owner, team, business unit, environment or tags. These fields belong to each source asset and do not grant permissions. Name and AWS tag rules match case-insensitive substrings, fill blank fields in creation order and run again on import. Rules apply across accounts. Removing a rule preserves prior assignments. Only use provider tags suitable for all Prism viewers.
 
 ## Interpreting results
 

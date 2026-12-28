@@ -84,6 +84,24 @@ def inspector(env=env):
                     f["severity"],
                     f.get("description"),
                     native=f.get("findingArn"),
+                    cloud_tags=", ".join(
+                        f"{k}={v}" for k, v in (r.get("tags") or {}).items()
+                    ),
+                    cvss=max(
+                        (
+                            x["baseScore"]
+                            for x in pkg.get("cvss", [])
+                            if x.get("baseScore") is not None
+                        ),
+                        default=None,
+                    ),
+                    guidance=f.get("remediation", {})
+                    .get("recommendation", {})
+                    .get("text"),
+                    software=", ".join(
+                        (p.get("name", "") + " " + p.get("version", "")).strip()
+                        for p in pkg.get("vulnerablePackages", [])
+                    ),
                     component=",".join(
                         sorted(
                             {
@@ -144,6 +162,10 @@ def defender(env=env):
             v["severity"],
             v.get("fixingKbId"),
             resource=v["machineId"],
+            software=v["productName"] + " " + (v.get("productVersion") or ""),
+            guidance=("Fixing KB: " + str(v["fixingKbId"]))
+            if v.get("fixingKbId")
+            else None,
             native=json.dumps(
                 [
                     v["cveId"],

@@ -96,3 +96,84 @@ class Platform(unittest.TestCase):
         with api.db() as c:
             c.execute("update events set at=now()-interval '40 days'")
         self.assertEqual(current()["sla"], "Overdue")
+
+    def test_named_accounts(self):
+        account = "GitLab / Finance"
+        config = dict(
+            GITLAB_URL="https://gitlab.example",
+            GITLAB_PROJECTS="team/project",
+            GITLAB_TOKEN="example",
+        )
+
+        def read(cfg):
+            if cfg["GITLAB_TOKEN"] != "example":
+                raise ValueError("private")
+            yield finding("team/project", "Code", "GitLab", "CWE-79", "Example", "High")
+
+        with patch.dict(api.sources, {"GitLab": ("GITLAB_PROJECTS", read)}):
+            api.change(api.Change(action="test", source=account, config=config))
+            self.assertFalse(api.snapshot("admin")["runs"])
+            for source, action in [("GitLab", "save"), (account, "create")]:
+                api.change(api.Change(action=action, source=source, config=config))
+                self.assertTrue(api.sync(source))
+            with self.assertRaises(api.HTTPException):
+                api.change(
+                    api.Change(
+                        action="test",
+                        source=account,
+                        config={**config, "GITLAB_TOKEN": "invalid"},
+                    )
+                )
+            with api.db() as c:
+                self.assertEqual(vault.load(c, account), config)
+                api.reconcile(c, account, [])
+            api.set_schedule(api.Schedule(source=account, hour=8, paused=True))
+            data = api.snapshot("admin")
+            self.assertTrue(
+                next(s for s in data["providers"] if s["source"] == account)["paused"]
+            )
+            self.assertEqual(
+                [r["state"] for r in data["rows"] if r["code"] == "CWE-79"],
+                ["Open", "Resolved"],
+            )
+
+    def test_assignments(self):
+        import ownership
+
+        oid = api.snapshot("viewer")["assets"][0]["id"]
+        ownership.update(ownership.Update(ids=[oid], values={"owner": "Sam"}))
+        ownership.update(
+            ownership.Update(
+                selector="name", pattern="a", values={"owner": "Alex", "team": "Ops"}
+            )
+        )
+        ownership.update(
+            ownership.Update(
+                selector="cloud_tags",
+                pattern="env=prod",
+                values={"environment": "Production"},
+            )
+        )
+        with api.db() as c:
+            api.reconcile(
+                c,
+                "AWS Inspector",
+                [
+                    finding(
+                        "a",
+                        "Servers",
+                        "Linux",
+                        "CVE-2024-1234",
+                        "title",
+                        "High",
+                        cloud_tags="Env=Prod",
+                        cvss=7.5,
+                    )
+                ],
+            )
+        data = api.snapshot("viewer")
+        a = data["assets"][0]
+        self.assertEqual(
+            (a["owner"], a["team"], a["environment"]), ("Sam", "Ops", "Production")
+        )
+        self.assertEqual(data["rows"][0]["cvss"], 7.5)
