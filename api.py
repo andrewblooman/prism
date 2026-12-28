@@ -1,3 +1,4 @@
+import remediation
 import os, secrets, threading, time
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -203,6 +204,11 @@ def snapshot(user=Depends(role)):
         return dict(
             role=user,
             providers=connections(c),
+            plans=read(
+                "select p.*,array_agg(i.observation order by i.observation) items from plans p join plan_items i on i.plan=p.id group by p.id order by due,p.id"
+            ),
+            history=read("select * from plan_history order by id desc"),
+            expected=read("select * from expected_assets order by source,name"),
             rules=read("select * from ownership_rules order by id"),
             **intelligence.snapshot(
                 c,
@@ -216,6 +222,18 @@ def snapshot(user=Depends(role)):
             if user == "admin"
             else [],
         )
+
+
+app.post("/api/plans", dependencies=[Depends(admin)])(remediation.create)
+app.post("/api/plans/{pid}", dependencies=[Depends(admin)])(remediation.edit)
+
+
+@app.post("/api/inventory", dependencies=[Depends(admin)])
+def inventory(body: remediation.Inventory):
+    with db() as c:
+        if body.source not in {p["source"] for p in connections(c)}:
+            raise HTTPException(400, "Unknown account.")
+        return remediation.inventory(body, c)
 
 
 app.post("/api/ownership", dependencies=[Depends(admin)])(ownership.update)

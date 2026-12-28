@@ -177,3 +177,55 @@ class Platform(unittest.TestCase):
             (a["owner"], a["team"], a["environment"]), ("Sam", "Ops", "Production")
         )
         self.assertEqual(data["rows"][0]["cvss"], 7.5)
+
+    def test_remediation_lifecycle(self):
+        import remediation as rm
+        import datetime as dt
+
+        def snap():
+            return api.snapshot("admin")
+
+        plan = rm.Plan(
+            title="Patch servers",
+            owner="Sam",
+            due=dt.date.today(),
+            items=[snap()["rows"][0]["id"]],
+        )
+        rm.create(plan)
+        pid = snap()["plans"][0]["id"]
+        plan.status = "Verified"
+        with self.assertRaises(api.HTTPException):
+            rm.edit(pid, plan)
+        with api.db() as c:
+            api.reconcile(c, "AWS Inspector", [])
+        self.assertEqual(snap()["plans"][0]["status"], "Awaiting verification")
+        with self.assertRaises(api.HTTPException):
+            rm.edit(pid, plan)
+        plan.note = "Validated updated version"
+        rm.edit(pid, plan)
+        self.assertEqual(snap()["plans"][0]["status"], "Verified")
+        with api.db() as c:
+            api.reconcile(
+                c,
+                "AWS Inspector",
+                [finding("a", "Servers", "Linux", "CVE-2024-1234", "title", "High")],
+            )
+        data = snap()
+        self.assertEqual(data["plans"][0]["status"], "Reopened")
+        self.assertEqual(len(data["history"]), 4)
+        self.assertEqual(data["history"][0]["actor"], "Sync")
+
+    def test_expected_inventory(self):
+        from remediation import Inventory
+
+        def send(text):
+            api.inventory(Inventory(source="AWS Inspector", content=text, replace=True))
+
+        send("external_id,name,assessed\na,Server,2020-01-01\nb")
+        for invalid in ("a\na", "a,Server,9999-01-01", ""):
+            with self.assertRaises(api.HTTPException):
+                send(invalid)
+        self.assertEqual(len(api.snapshot("viewer")["expected"]), 2)
+        send("c")
+        self.assertEqual(api.snapshot("viewer")["expected"][0]["external_id"], "c")
+        self.assertEqual(len(api.snapshot("viewer")["rows"]), 1)

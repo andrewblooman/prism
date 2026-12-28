@@ -103,7 +103,60 @@ def demo():
         exceptions,
         now,
     )
+    plans = []
+    history = []
+    for i, area in enumerate(["Servers", "Code", "Workstations"]):
+        items = [
+            r["id"] for r in rows if r["area"] == area and r["state"] != "Resolved"
+        ][:5]
+        plans.append(
+            dict(
+                id=i + 1,
+                title=[
+                    "Patch production servers",
+                    "Review input validation",
+                    "Update Windows endpoints",
+                ][i],
+                team=["Platform", "Engineering", "Workplace"][i],
+                owner=["Sam", "Alex", "Morgan"][i],
+                status=["In progress", "Blocked", "Planned"][i],
+                due=now.date() + dt.timedelta(days=i * 5 - 2),
+                items=items,
+            )
+        )
+        history.append(
+            dict(
+                id=i + 1,
+                plan=i + 1,
+                actor="Demo",
+                at=now,
+                note="Simulated plan for " + area,
+            )
+        )
+    expected = [
+        dict(
+            source=a["source"],
+            external_id=a["external_id"],
+            name=a["name"],
+            assessed=now.date() - dt.timedelta(days=a["id"] % 10)
+            if a["id"] % 8
+            else None,
+        )
+        for a in assets.values()
+        if a["area"] != "AI"
+    ]
+    expected.append(
+        dict(
+            source="AWS Inspector",
+            external_id="pending-01",
+            name="pending-01",
+            assessed=None,
+        )
+    )
     return dict(
+        plans=plans,
+        history=history,
+        expected=expected,
         targets=intelligence.defaults,
         feeds=[],
         exceptions=exceptions,
