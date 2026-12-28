@@ -1,3 +1,11 @@
+import {
+  RiskDetail,
+  RiskPage,
+  exportRows,
+  type Policy,
+  type Analysis,
+} from "./Risk";
+import { Radar, Timer, FileCheck, ChartColumn } from "lucide-react";
 import { useState, useEffect, useRef, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -52,6 +60,8 @@ function views(role: string): View[] {
 }
 
 type Asset = {
+  critical: boolean;
+  exposed: boolean;
   id: number;
   name: string;
   source: string;
@@ -60,7 +70,7 @@ type Asset = {
   area: string;
   platform: string;
 };
-type Row = {
+type Row = Analysis & {
   id: number;
   asset_id: number;
   code: string;
@@ -73,7 +83,7 @@ type Row = {
   last_seen: string;
 };
 type Evidence = Row & { asset: Asset };
-export type Snapshot = {
+export type Snapshot = Policy & {
   role: string;
   assets: Asset[];
   rows: Row[];
@@ -102,7 +112,69 @@ const pages = [
   "Other",
   "Data sources",
   "Sync history",
+  "Threat intelligence",
+  "SLA compliance",
+  "Risk exceptions",
+  "Executive report",
 ];
+const domains: Record<
+  number,
+  { unit: string; plural: string; facet: string; search: string }
+> = {
+  3: {
+    unit: "Workstation",
+    plural: "Workstations",
+    facet: "Windows version",
+    search: "Search Windows devices, CVEs or software…",
+  },
+  4: {
+    unit: "Server",
+    plural: "Servers",
+    facet: "Operating system",
+    search: "Search servers, CVEs or packages…",
+  },
+  5: {
+    unit: "Repository",
+    plural: "Repositories",
+    facet: "Repository",
+    search: "Search repositories, CWEs or CVEs…",
+  },
+  6: {
+    unit: "AI asset",
+    plural: "AI assets",
+    facet: "Service type",
+    search: "Search AI services or findings…",
+  },
+  7: {
+    unit: "Resource",
+    plural: "Resources",
+    facet: "Resource type",
+    search: "Search resources or findings…",
+  },
+};
+function defaultGroup(page: number) {
+  return page === 5 ? "Repositories" : domains[page] ? "Assets" : "";
+}
+function osFamily(value: string) {
+  if (/windows/i.test(value)) return "Windows";
+  if (
+    /linux|ubuntu|debian|centos|red.?hat|suse|rhel|rocky|alma|fedora|alpine|amzn|bottlerocket/i.test(
+      value,
+    )
+  )
+    return "Linux";
+  return "Unspecified";
+}
+function facetValue(a: Asset, page: number) {
+  if (page === 5) return a.name;
+  if (page === 4 && a.platform === "AWS_EC2_INSTANCE") return "Unknown OS";
+  if (page === 3 || page === 4)
+    return a.platform
+      .replace(/_/g, " ")
+      .replace(/windows(?=server|[0-9])/i, "Windows ")
+      .replace(/server(?=\d)/i, "Server ");
+  return a.platform;
+}
 const icons = [
   LayoutDashboard,
   ShieldAlert,
@@ -114,6 +186,10 @@ const icons = [
   Layers,
   Database,
   History,
+  Radar,
+  Timer,
+  FileCheck,
+  ChartColumn,
 ];
 const fields: Record<string, string[][]> = {
   "AWS Inspector": [
@@ -231,7 +307,7 @@ function App() {
     return () => window.removeEventListener("keydown", escape);
   }, []);
 
-  function reset() {
+  function reset(target = page) {
     setAge("");
     setPlatform("");
     sort("Severity");
@@ -241,12 +317,12 @@ function App() {
     sev("");
     src("");
     state(false);
-    by("");
+    by(defaultGroup(target));
     offset(0);
     filter([]);
   }
   function navigate(i: number) {
-    reset();
+    reset(i);
     go(i);
     say("");
     select([]);
@@ -376,6 +452,16 @@ function App() {
     );
   const admin = data.role === "admin",
     assets = new Map(data.assets.map((a) => [a.id, a]));
+  const domain = domains[page];
+  const domainAssets = data.assets.filter(
+    (a) => !domain || a.area === pages[page],
+  );
+  const providers = data.providers.filter(
+    (p) => !domain || domainAssets.some((a) => a.source === p.source),
+  );
+  const platforms = [
+    ...new Set(domainAssets.map((a) => facetValue(a, page))),
+  ].sort();
   const saveViews = (items: View[]) => {
     try {
       localStorage.setItem("prism.views." + data.role, JSON.stringify(items));
@@ -388,26 +474,44 @@ function App() {
     navigate(v.page);
     search(v.q);
     sev(v.severity);
-    src(v.source);
+    src(
+      !domains[v.page] ||
+        data.assets.some(
+          (a) => a.area === pages[v.page] && a.source === v.source,
+        )
+        ? v.source
+        : "",
+    );
     state(v.resolved);
-    by(v.group);
+    by(v.group && domains[v.page] ? defaultGroup(v.page) : v.group);
     filter(v.scope);
     setAge(v.ageFilter);
-    setPlatform(v.platform);
+    const oldPlatform = data.assets.find(
+      (a) => a.platform === v.platform && a.area === pages[v.page],
+    );
+    setPlatform(
+      v.page === 5 && v.platform === "GitLab"
+        ? ""
+        : oldPlatform
+          ? facetValue(oldPlatform, v.page)
+          : v.platform,
+    );
     sort(v.order);
     onlyReopened(v.reopened);
   };
   const rank = (r: Row) => levels.indexOf(r.severity);
-  const visible = data.rows
+  const candidates = data.rows
     .map((r) => ({ ...r, asset: assets.get(r.asset_id)! }))
     .filter(
       (r) =>
         (page < 3 || r.asset.area === pages[page]) &&
         (!scope.length || scope.includes(r.asset_id)) &&
         (!ageFilter || ages[age(r)] === ageFilter) &&
-        (!platform || r.asset.platform === platform) &&
+        (!platform ||
+          facetValue(r.asset, page) === platform ||
+          (page === 4 &&
+            "family:" + osFamily(r.asset.platform) === platform)) &&
         (!reopened || r.state === "Reopened") &&
-        (!severity || severity === r.severity) &&
         (!source || source === r.asset.source) &&
         resolved === (r.state === "Resolved") &&
         (!group || (group === "Repositories") === (r.asset.area === "Code")) &&
@@ -418,20 +522,41 @@ function App() {
     )
     .sort((a, b) => rank(a) - rank(b));
   const correlated = new Map<string, Evidence[]>();
-  for (const r of visible) {
+  for (const r of candidates) {
     const k =
-      r.asset.canonical && r.component && /^CVE-\d{4}-\d+$/i.test(r.code)
+      r.asset.area !== "Code" &&
+      r.asset.canonical &&
+      r.component &&
+      /^CVE-\d{4}-\d+$/i.test(r.code)
         ? JSON.stringify([r.asset.canonical, r.code.toUpperCase(), r.component])
         : String(r.id);
     const entries = correlated.get(k) || [];
     entries.push(r);
     correlated.set(k, entries);
   }
-  const records = [...correlated.values()],
+  const allRecords = [...correlated.values()];
+  const summary = levels.map(
+    (l) => allRecords.filter(([r]) => r.severity === l).length,
+  );
+  const records = allRecords.filter(
+      ([r]) => !severity || r.severity === severity,
+    ),
+    visible = records.flat(),
     n = records.length;
   const groups = new Map<string, Evidence[]>();
-  for (const r of visible) {
-    const k = r.asset.canonical || "#" + r.asset.id;
+  const groupKey = (r: Evidence) =>
+    page === 5
+      ? "repo:" + r.asset.id
+      : r.asset.canonical
+        ? "shared:" + r.asset.canonical
+        : "id:" + r.asset.id;
+  const members = new Map<string, Set<number>>();
+  for (const items of records) {
+    const r = items[0];
+    const k = groupKey(r);
+    const ids = members.get(k) || new Set<number>();
+    items.forEach((item) => ids.add(item.asset_id));
+    members.set(k, ids);
     const a = groups.get(k) || [];
     a.push(r);
     groups.set(k, a);
@@ -464,7 +589,23 @@ function App() {
       Object.values(a).join(" ").toLowerCase().includes(q.toLowerCase()),
   );
   const list = group ? [...groups.values()] : records;
-  if (order !== "Severity")
+  if (domain && group && order === "Severity") {
+    const totals = new Map(
+      list.map((items) => [
+        items,
+        levels.map((l) => items.filter((r) => r.severity === l).length),
+      ]),
+    );
+    list.sort((a, b) => {
+      const left = totals.get(a)!,
+        right = totals.get(b)!;
+      for (let i = 0; i < left.length; i++)
+        if (left[i] !== right[i]) return right[i] - left[i];
+      return a[0].asset.name.localeCompare(b[0].asset.name);
+    });
+  } else if (order === "Most findings")
+    list.sort((a, b) => b.length - a.length);
+  else if (order !== "Severity")
     list.sort(([a], [b]) =>
       order === "Asset"
         ? a.asset.name.localeCompare(b.asset.name)
@@ -491,7 +632,17 @@ function App() {
   const agesCount = ages.map(
     (_, i) => records.filter(([r]) => age(r) === i).length,
   );
-  const platforms = [...new Set(data.assets.map((a) => a.platform))].sort();
+  const columns = levels.filter((l, i) => i < 4 || summary[i] > 0);
+  function drill(items: Evidence[], level = "") {
+    if (page === 5) {
+      setPlatform(items[0].asset.name);
+      filter([]);
+    } else filter([...members.get(groupKey(items[0]))!]);
+    if (order === "Most findings") sort("Severity");
+    if (level) sev(level);
+    by("");
+    offset(0);
+  }
   const currentScope = scope.length
     ? [...new Set(scope.map((id) => assets.get(id)?.name))].join(", ")
     : "";
@@ -503,11 +654,13 @@ function App() {
           <img src="/prism.svg" alt="" width="34" height="34" />
           Prism
         </div>
-        {pages.map((p, i) => {
+        {[0, 1, 2, 3, 4, 5, 6, 7, 10, 11, 12, 13, 8, 9].map((i) => {
+          const p = pages[i];
           const Icon = icons[i];
           return (
             <div key={p} style={{ display: "contents" }}>
               {i === 3 && <small>Environments</small>}
+              {i === 10 && <small>Risk & reports</small>}
               {i === 8 && <small>Management</small>}
               <button
                 className={i === page ? "active" : ""}
@@ -527,14 +680,16 @@ function App() {
               type="search"
               aria-label="Search"
               value={q}
-              placeholder="Search CVE, CWE, asset or repository…"
+              placeholder={
+                domain?.search || "Search CVE, CWE, asset or repository…"
+              }
               onChange={(e) => {
                 search(e.target.value);
                 offset(0);
               }}
             />
           ) : (
-            <b>Prism / Management</b>
+            <b>Prism / {page >= 10 ? "Risk & reports" : "Management"}</b>
           )}
           <div className="flex">
             <span className="tag">{data.role}</span>
@@ -585,7 +740,7 @@ function App() {
                     </button>
                   </>
                 )}
-                <button onClick={reset}>Reset filters</button>
+                <button onClick={() => reset()}>Reset filters</button>
               </div>
             )}
           </div>
@@ -594,7 +749,9 @@ function App() {
               {busy ? "Working…" : msg}
             </div>
           )}
-          {page === 8 ? (
+          {page >= 10 ? (
+            <RiskPage key={page} {...{ data, page, load, busy }} />
+          ) : page === 8 ? (
             <>
               <p>
                 Daily at 00:00 UTC and on startup. Failed imports retain
@@ -728,11 +885,27 @@ function App() {
               <p>
                 {currentScope && (
                   <span title={currentScope}>
-                    Asset selection ({new Set(scope).size}) ·{" "}
+                    {domain
+                      ? currentScope
+                      : "Asset selection (" + new Set(scope).size + ")"}{" "}
+                    ·{" "}
                   </span>
                 )}
-                {visible.length} source observations · {n}{" "}
-                {resolved ? "resolved" : "open"} findings
+                {domain ? (
+                  <>
+                    {n} {reopened ? "reopened" : resolved ? "resolved" : "open"}{" "}
+                    findings across {groups.size}{" "}
+                    {groups.size === 1
+                      ? domain.unit.toLowerCase()
+                      : domain.plural.toLowerCase()}
+                    {page === 3 ? " · Windows" : ""}
+                  </>
+                ) : (
+                  <>
+                    {visible.length} source observations · {n}{" "}
+                    {resolved ? "resolved" : "open"} findings
+                  </>
+                )}
               </p>
               {page === 0 && (
                 <button className="health" onClick={() => navigate(8)}>
@@ -756,41 +929,71 @@ function App() {
                   Connect a data source to import findings →
                 </button>
               )}
-              <div className="grid">
-                {[
-                  resolved ? "Resolved findings" : "Open findings",
-                  "Critical",
-                  "High severity",
-                  "Assets & repos",
-                ].map((label, i) => (
-                  <button
-                    key={label}
-                    className="metric"
-                    onClick={() => {
-                      offset(0);
-                      if (i === 3) {
-                        navigate(2);
-                        filter([...new Set(visible.map((r) => r.asset_id))]);
-                      } else sev(levels[i - 1] || "");
-                    }}
-                  >
-                    <span className="line">
-                      {label}
-                      <span className={"metric-icon m" + i}>
-                        {
-                          [
-                            <ShieldAlert size={19} />,
-                            <AlertTriangle size={19} />,
-                            <Layers size={19} />,
-                            <Boxes size={19} />,
-                          ][i]
-                        }
+              {domain ? (
+                <div className="domain-metrics">
+                  {["Total", ...columns].map((l, i) => (
+                    <button
+                      key={l}
+                      className="metric"
+                      aria-pressed={i === 0 ? !severity : severity === l}
+                      onClick={() => {
+                        sev(i === 0 || l === severity ? "" : l);
+                        offset(0);
+                      }}
+                    >
+                      <span>
+                        {i > 0 && (
+                          <i
+                            style={{ background: colors[levels.indexOf(l)] }}
+                          />
+                        )}
+                        {l}
                       </span>
-                    </span>
-                    <strong>{[n, counts[0], counts[1], groups.size][i]}</strong>
-                  </button>
-                ))}
-              </div>
+                      <strong>
+                        {i ? summary[levels.indexOf(l)] : allRecords.length}
+                      </strong>
+                    </button>
+                  ))}
+                </div>
+              ) : (
+                <div className="grid">
+                  {[
+                    resolved ? "Resolved findings" : "Open findings",
+                    "Critical",
+                    "High severity",
+                    "Assets & repos",
+                  ].map((label, i) => (
+                    <button
+                      key={label}
+                      className="metric"
+                      onClick={() => {
+                        offset(0);
+                        if (i === 3) {
+                          navigate(2);
+                          filter([...new Set(visible.map((r) => r.asset_id))]);
+                        } else sev(levels[i - 1] || "");
+                      }}
+                    >
+                      <span className="line">
+                        {label}
+                        <span className={"metric-icon m" + i}>
+                          {
+                            [
+                              <ShieldAlert size={19} />,
+                              <AlertTriangle size={19} />,
+                              <Layers size={19} />,
+                              <Boxes size={19} />,
+                            ][i]
+                          }
+                        </span>
+                      </span>
+                      <strong>
+                        {[n, counts[0], counts[1], groups.size][i]}
+                      </strong>
+                    </button>
+                  ))}
+                </div>
+              )}
               {page === 0 && (
                 <div className="grid analytics">
                   <Trends events={data.events} />
@@ -882,7 +1085,19 @@ function App() {
                         key={b.area}
                         className="line bar"
                         onClick={() => {
-                          go(pages.indexOf(b.area));
+                          const next = pages.indexOf(b.area);
+                          go(next);
+                          by(defaultGroup(next));
+                          setPlatform(
+                            next === 5 || !platform
+                              ? ""
+                              : facetValue(
+                                  data.assets.find(
+                                    (a) => a.platform === platform,
+                                  )!,
+                                  next,
+                                ),
+                          );
                           offset(0);
                         }}
                       >
@@ -903,7 +1118,24 @@ function App() {
               )}
               <section className="table">
                 <div className="line tools">
-                  <h2>{group || "Findings"}</h2>
+                  <h2>{group ? domain?.plural || group : "Findings"}</h2>
+                  <button onClick={() => exportRows(visible, data)}>
+                    Export CSV
+                  </button>
+                  {domain &&
+                    (scope.length > 0 ||
+                      (page === 5 && !group && platform)) && (
+                      <button
+                        onClick={() => {
+                          filter([]);
+                          if (page === 5) setPlatform("");
+                          by(defaultGroup(page));
+                          offset(0);
+                        }}
+                      >
+                        ← All {domain.plural.toLowerCase()}
+                      </button>
+                    )}
                   <div className="flex">
                     <select
                       aria-label="Lifecycle"
@@ -933,19 +1165,21 @@ function App() {
                         <option key={l}>{l}</option>
                       ))}
                     </select>
-                    <select
-                      aria-label="Source"
-                      value={source}
-                      onChange={(e) => {
-                        src(e.target.value);
-                        offset(0);
-                      }}
-                    >
-                      <option value="">All sources</option>
-                      {data.providers.map((s) => (
-                        <option key={s.source}>{s.source}</option>
-                      ))}
-                    </select>
+                    {(!domain || providers.length > 1 || source) && (
+                      <select
+                        aria-label="Source"
+                        value={source}
+                        onChange={(e) => {
+                          src(e.target.value);
+                          offset(0);
+                        }}
+                      >
+                        <option value="">All sources</option>
+                        {providers.map((s) => (
+                          <option key={s.source}>{s.source}</option>
+                        ))}
+                      </select>
+                    )}
                     <select
                       aria-label="Age"
                       value={ageFilter}
@@ -960,14 +1194,34 @@ function App() {
                       ))}
                     </select>
                     <select
-                      aria-label="Platform"
+                      aria-label={domain?.facet || "Platform"}
                       value={platform}
                       onChange={(e) => {
                         setPlatform(e.target.value);
                         offset(0);
                       }}
                     >
-                      <option value="">All platforms</option>
+                      <option value="">
+                        {page === 5
+                          ? "All repositories"
+                          : page === 4
+                            ? "All operating systems"
+                            : page === 3
+                              ? "All Windows versions"
+                              : domain
+                                ? "All " + domain.facet.toLowerCase() + "s"
+                                : "All platforms"}
+                      </option>
+                      {page === 4 &&
+                        ["Windows", "Linux"]
+                          .filter((f) =>
+                            platforms.some((p) => osFamily(p) === f),
+                          )
+                          .map((f) => (
+                            <option key={f} value={"family:" + f}>
+                              {f} servers
+                            </option>
+                          ))}
                       {platforms.map((l) => (
                         <option key={l}>{l}</option>
                       ))}
@@ -984,11 +1238,14 @@ function App() {
                       >
                         {[
                           "Severity",
+                          ...(domain && group ? ["Most findings"] : []),
                           "Oldest first",
                           "Newest first",
                           "Asset",
                         ].map((l) => (
-                          <option key={l}>{l}</option>
+                          <option key={l} value={l}>
+                            {l === "Asset" && domain ? domain.unit : l}
+                          </option>
                         ))}
                       </select>
                     </label>
@@ -996,86 +1253,185 @@ function App() {
                       aria-label="Group"
                       value={group}
                       onChange={(e) => {
+                        if (domain && e.target.value) filter([]);
+                        if (order === "Most findings") sort("Severity");
                         by(e.target.value);
                         offset(0);
                       }}
                     >
                       <option value="">All findings</option>
-                      <option>Assets</option>
-                      <option>Repositories</option>
+                      {domain ? (
+                        <option value={defaultGroup(page)}>
+                          By {domain.unit.toLowerCase()}
+                        </option>
+                      ) : (
+                        <>
+                          <option>Assets</option>
+                          <option>Repositories</option>
+                        </>
+                      )}
                     </select>
                   </div>
                 </div>
-                <Table
-                  cols={
-                    group
-                      ? [
-                          "Highest severity",
-                          "Asset / Repository",
-                          "Observations",
-                          "Sources",
-                        ]
-                      : [
-                          "Severity",
-                          "Identifier",
-                          "Finding",
-                          "Asset / Repository",
-                          "Source",
-                        ]
-                  }
-                >
-                  {list.slice(start, start + 12).map((items) => {
-                    const r = items[0];
-                    return (
-                      <tr
-                        key={r.id}
-                        className={selected[0]?.id === r.id ? "chosen" : ""}
-                        onClick={() => {
-                          if (group) {
-                            filter(items.map((i) => i.asset_id));
-                            by("");
-                            offset(0);
-                          } else select(items);
-                        }}
-                      >
-                        <td>
-                          <span
-                            className="badge"
-                            style={{
-                              borderLeft: "4px solid " + colors[rank(r)],
-                              background: colors[rank(r)] + "22",
-                            }}
-                          >
-                            {r.severity}
-                          </span>
-                        </td>
-                        <td>
-                          <button>
-                            {group ? r.asset.canonical || r.asset.name : r.code}
-                          </button>
-                        </td>
-                        <td>{group ? items.length : r.title}</td>
-                        {!group && (
+                {domain && group ? (
+                  <Table
+                    cols={[
+                      domain.unit,
+                      ...(page === 5 ? [] : [domain.facet]),
+                      "Total",
+                      ...columns,
+                    ]}
+                  >
+                    {list.slice(start, start + 12).map((items) => {
+                      const r = items[0];
+                      return (
+                        <tr key={groupKey(r)} onClick={() => drill(items)}>
                           <td>
-                            <button
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                pick(r.asset);
-                              }}
-                            >
-                              {r.asset.canonical || r.asset.name}
+                            <button className="asset-link">
+                              {page === 5
+                                ? r.asset.name
+                                : r.asset.canonical || r.asset.name}
                             </button>
                           </td>
-                        )}
-                        <td>
-                          {[...new Set(items.map((i) => i.asset.source))].join(
-                            ", ",
+                          {page !== 5 && (
+                            <td>
+                              {[
+                                ...new Set(
+                                  [...members.get(groupKey(r))!].map((id) =>
+                                    facetValue(assets.get(id)!, page),
+                                  ),
+                                ),
+                              ].join(", ")}
+                            </td>
                           )}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </Table>
+                          <td>
+                            <strong>{items.length}</strong>
+                          </td>
+                          {columns.map((l) => {
+                            const count = items.filter(
+                              (r) => r.severity === l,
+                            ).length;
+                            return (
+                              <td key={l}>
+                                {count ? (
+                                  <button
+                                    className="count-pill"
+                                    style={{
+                                      borderColor:
+                                        colors[levels.indexOf(l)] + "77",
+                                      background:
+                                        colors[levels.indexOf(l)] + "22",
+                                    }}
+                                    aria-label={
+                                      r.asset.name + " " + l + " " + count
+                                    }
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      drill(items, l);
+                                    }}
+                                  >
+                                    {count}
+                                  </button>
+                                ) : (
+                                  <span className="muted">0</span>
+                                )}
+                              </td>
+                            );
+                          })}
+                        </tr>
+                      );
+                    })}
+                  </Table>
+                ) : (
+                  <Table
+                    cols={
+                      group
+                        ? [
+                            "Highest severity",
+                            "Asset / Repository",
+                            "Findings",
+                            "Sources",
+                          ]
+                        : [
+                            "Severity",
+                            "Identifier",
+                            "Finding",
+                            domain?.unit || "Asset / Repository",
+                            "Source",
+                          ]
+                    }
+                  >
+                    {list.slice(start, start + 12).map((items) => {
+                      const r = items[0];
+                      return (
+                        <tr
+                          key={r.id}
+                          className={selected[0]?.id === r.id ? "chosen" : ""}
+                          onClick={() => {
+                            if (group) {
+                              drill(items);
+                            } else select(items);
+                          }}
+                        >
+                          <td>
+                            <span
+                              className="badge"
+                              style={{
+                                borderLeft: "4px solid " + colors[rank(r)],
+                                background: colors[rank(r)] + "22",
+                              }}
+                            >
+                              {r.severity}
+                            </span>
+                          </td>
+                          <td>
+                            <button>
+                              {group
+                                ? r.asset.canonical || r.asset.name
+                                : r.code}
+                            </button>
+                          </td>
+                          <td>
+                            {group ? (
+                              items.length
+                            ) : (
+                              <>
+                                {r.title}
+                                <p>
+                                  Risk {Math.max(...items.map((i) => i.score))}{" "}
+                                  ·{" "}
+                                  {items.some((i) => i.intel.some((c) => c.kev))
+                                    ? "KEV · "
+                                    : ""}
+                                  {[...new Set(items.map((i) => i.sla))].join(
+                                    ", ",
+                                  )}
+                                </p>
+                              </>
+                            )}
+                          </td>
+                          {!group && (
+                            <td>
+                              <button
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  pick(r.asset);
+                                }}
+                              >
+                                {r.asset.canonical || r.asset.name}
+                              </button>
+                            </td>
+                          )}
+                          <td>
+                            {[
+                              ...new Set(items.map((i) => i.asset.source)),
+                            ].join(", ")}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </Table>
+                )}
                 <div className="line tools">
                   <p>
                     {list.length
@@ -1262,6 +1618,46 @@ function App() {
                 </p>
               ))}
           </details>
+          <h2>Asset context</h2>
+          {admin ? (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                const form = new FormData(e.currentTarget);
+                load("context/" + asset.id, {
+                  critical: form.has("critical"),
+                  exposed: form.has("exposed"),
+                });
+              }}
+            >
+              <label>
+                <input
+                  type="checkbox"
+                  name="critical"
+                  defaultChecked={asset.critical}
+                />{" "}
+                Business critical
+              </label>
+              <label>
+                <input
+                  type="checkbox"
+                  name="exposed"
+                  defaultChecked={asset.exposed}
+                />{" "}
+                Internet facing
+              </label>
+              <button disabled={busy}>Save context</button>
+            </form>
+          ) : (
+            <p>
+              {[
+                asset.critical && "Business critical",
+                asset.exposed && "Internet facing",
+              ]
+                .filter(Boolean)
+                .join(" · ") || "No risk flags set"}
+            </p>
+          )}
           <h2>Source identity</h2>
           <p>
             {asset.external_id} · {asset.source}
@@ -1351,6 +1747,7 @@ function App() {
                 {r.severity} · {r.asset.platform}
                 {r.component ? " · " + r.component : ""}
               </p>
+              <RiskDetail {...{ r, data, load, busy }} />
               <p>{r.detail || "No additional description provided."}</p>
               <p>
                 First seen {date(r.first_seen)}

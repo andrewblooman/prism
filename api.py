@@ -10,7 +10,7 @@ from pydantic import BaseModel, SecretStr
 from typing import Literal
 from platform_db import migrate, db, reconcile, dict_row
 from sources import sources
-import vault
+import vault, intelligence, datetime as dt
 
 lock = threading.Lock()
 
@@ -67,6 +67,13 @@ def schedule(stop):
                 import logging
 
                 logging.error("Database unavailable for %s", source)
+        for name in intelligence.urls:
+            try:
+                intelligence.refresh(name)
+            except Exception:
+                import logging
+
+                logging.error("Feed refresh failed for %s", name)
         stop.wait(86400 - time.time() % 86400)
 
 
@@ -149,9 +156,13 @@ def snapshot(user=Depends(role)):
         return dict(
             role=user,
             providers=providers,
-            assets=read("select * from assets order by name"),
-            rows=read("select * from observations order by id"),
-            events=read("select * from events order by id desc"),
+            **intelligence.snapshot(
+                c,
+                read,
+                read("select * from observations order by id"),
+                read("select * from assets order by name"),
+                read("select * from events order by id desc"),
+            ),
             runs=read("select * from runs order by id desc limit 200"),
             audit=read("select * from audit order by id desc limit 100")
             if user == "admin"
@@ -226,6 +237,87 @@ def link(asset_id: int, body: Link):
             (row[0], f"Asset {asset_id} mapping updated"),
         )
     return {"message": "Mapping updated."}
+
+
+class Context(BaseModel):
+    critical: bool
+    exposed: bool
+
+
+@app.post("/api/context/{asset_id}", dependencies=[Depends(admin)])
+def context(asset_id: int, body: Context):
+    with db() as c:
+        if not c.execute(
+            "update assets set critical=%s, exposed=%s where id=%s returning id",
+            (body.critical, body.exposed, asset_id),
+        ).fetchone():
+            raise HTTPException(404, "Unknown asset")
+        c.execute(
+            "insert into audit(source,action) values('Risk',%s)",
+            (f"Asset {asset_id}: critical={body.critical}, exposed={body.exposed}",),
+        )
+    return {"message": "Asset context updated."}
+
+
+@app.post("/api/targets", dependencies=[Depends(admin)])
+def targets(body: dict[str, int]):
+    if body.keys() != intelligence.defaults.keys() or not all(
+        1 <= n <= 3650 for n in body.values()
+    ):
+        raise HTTPException(400, "Set each target to 1–3650 days.")
+    with db() as c:
+        for severity, days in body.items():
+            c.execute("update targets set days=%s where severity=%s", (days, severity))
+        c.execute("insert into audit(source,action) values('SLA',%s)", (str(body),))
+    return {"message": "Remediation targets updated."}
+
+
+class Acceptance(BaseModel):
+    expires: dt.date
+    reason: str
+
+
+@app.post("/api/accept/{oid}", dependencies=[Depends(admin)])
+def accept(oid: int, body: Acceptance):
+    if (
+        not 1 <= len(body.reason.strip()) <= 1000
+        or body.expires <= dt.datetime.now(dt.timezone.utc).date()
+    ):
+        raise HTTPException(400, "Enter a reason and a future expiry date.")
+    with db() as c:
+        if not c.execute(
+            "select id from observations where id=%s and state!='Resolved' for update",
+            (oid,),
+        ).fetchone():
+            raise HTTPException(409, "Observation no longer open.")
+        c.execute(
+            "update exceptions set revoked=now() where observation=%s and revoked is null and expires>(now() at time zone 'UTC')::date",
+            (oid,),
+        )
+        c.execute(
+            "insert into exceptions(observation,reason,expires) values(%s,%s,%s)",
+            (oid, body.reason.strip(), body.expires),
+        )
+        c.execute(
+            "insert into audit(source,action) values('Risk',%s)",
+            (f"Accepted observation {oid} until {body.expires}",),
+        )
+    return {"message": "Risk acceptance recorded."}
+
+
+@app.post("/api/revoke/{eid}", dependencies=[Depends(admin)])
+def revoke(eid: int):
+    with db() as c:
+        if not c.execute(
+            "update exceptions set revoked=now() where id=%s and revoked is null returning id",
+            (eid,),
+        ).fetchone():
+            raise HTTPException(409, "Exception no longer available.")
+        c.execute(
+            "insert into audit(source,action) values('Risk',%s)",
+            (f"Revoked exception {eid}",),
+        )
+    return {"message": "Acceptance revoked."}
 
 
 app.mount(

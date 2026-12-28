@@ -802,3 +802,132 @@ main article > .line:first-child {
     min-height: 33px;
   }
 }
+.domain-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  gap: 14px;
+  margin: 22px 0;
+}
+.domain-metrics button[aria-pressed="true"] {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+.domain-metrics button span {
+  font-weight: 600;
+}
+td .asset-link,
+.dark td .asset-link {
+  background: none;
+  border: 0;
+  color: var(--accent);
+  font-weight: 600;
+  text-align: left;
+  overflow-wrap: anywhere;
+  padding: 5px 0;
+}
+td .count-pill {
+  min-width: 38px;
+  font-weight: 650;
+  padding: 5px 10px;
+}
+.tools select {
+  max-width: 220px;
+}
+main article > p {
+  overflow-wrap: anywhere;
+}
+.risk-page section,
+.risk-detail {
+  margin: 16px 0;
+}
+.risk-page .line,
+.risk-page .flex {
+  flex-wrap: wrap;
+}
+.risk-page :is(td, th) {
+  padding: 12px 10px;
+}
+.risk-page .scroll {
+  overflow: auto;
+  margin: 14px 0;
+}
+.risk-page input[type="number"] {
+  width: 95px;
+  margin: 0;
+}
+.risk-page input[type="search"] {
+  max-width: 100%;
+}
+.risk-page p {
+  overflow-wrap: anywhere;
+}
+.risk-page .metric:disabled {
+  opacity: 1;
+}
+.risk-detail {
+  max-width: 540px;
+  white-space: normal;
+}
+.risk-detail form {
+  margin-top: 14px;
+}
+.late,
+.dark .late {
+  color: #d03357;
+  font-weight: 600;
+}
+.dark .late {
+  color: #ff95ab;
+}
+form input[type="checkbox"] {
+  width: auto;
+  display: inline;
+  margin: 8px;
+}
+form:has(input[type="checkbox"]) label {
+  display: block;
+}
+aside button {
+  padding: 9px 11px;
+}
+aside small {
+  margin-top: 17px;
+}
+@media print {
+  aside,
+  header,
+  .no-print,
+  .trend select,
+  .investigate {
+    display: none !important;
+  }
+  main {
+    margin: 0;
+  }
+  main article {
+    padding: 0;
+  }
+  .risk-page .scroll {
+    overflow: visible;
+  }
+  .risk-page td,
+  .risk-page th,
+  .risk-page button {
+    font-size: 9pt;
+    padding: 4px;
+  }
+  .risk-page .domain-metrics {
+    grid-template-columns: repeat(5, 1fr);
+  }
+  .risk-page section,
+  .risk-page tr {
+    break-inside: avoid;
+  }
+  html.dark,
+  html.dark * {
+    background: white !important;
+    color: black !important;
+    color-scheme: light;
+    box-shadow: none !important;
+  }
+}
