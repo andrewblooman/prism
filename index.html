@@ -1,0 +1,975 @@
+<!doctype html><meta charset="utf-8" /><meta
+  name="viewport"
+  content="width=device-width,initial-scale=1"
+/>
+<title>Prism • Vulnerability management</title>
+<style>
+  * {
+    box-sizing: border-box;
+  }
+  body {
+    margin: 0;
+    background: #f6f7fb;
+    color: #19213a;
+    font:
+      14px Arial,
+      sans-serif;
+  }
+  aside {
+    position: fixed;
+    inset: 0 auto 0 0;
+    width: 218px;
+    background: #151932;
+    color: #bfc5de;
+    padding: 28px 16px;
+    overflow: auto;
+  }
+  .logo {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    font-size: 26px;
+    color: white;
+    font-weight: bold;
+    letter-spacing: -1px;
+    margin: 0 10px 42px;
+  }
+  button,
+  input,
+  select {
+    font: inherit;
+    color: inherit;
+    background: white;
+    border: 1px solid #dfe2ed;
+    border-radius: 8px;
+    padding: 10px 13px;
+    cursor: pointer;
+  }
+  button:hover,
+  select:hover {
+    border-color: #8373ff;
+  }
+  aside button {
+    display: flex;
+    align-items: center;
+    gap: 13px;
+    width: 100%;
+    background: none;
+    border: none;
+    text-align: left;
+    padding: 13px;
+    margin: 3px 0;
+  }
+  aside button:hover {
+    background: #262b49;
+  }
+  aside .active {
+    background: #6454e9;
+    color: white;
+  }
+  small {
+    display: block;
+    font-size: 11px;
+    font-weight: bold;
+    letter-spacing: 1.3px;
+    text-transform: uppercase;
+    color: #8d94b2;
+    margin: 29px 13px 12px;
+  }
+  main {
+    margin-left: 218px;
+  }
+  header,
+  .flex,
+  .line {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+  header,
+  .line {
+    justify-content: space-between;
+  }
+  header {
+    background: white;
+    border-bottom: 1px solid #e5e7f0;
+    padding: 16px 3.5%;
+  }
+  input {
+    width: min(420px, 49vw);
+    background: #f7f8fc;
+    cursor: text;
+    padding: 12px;
+  }
+  article {
+    max-width: 1550px;
+    margin: auto;
+    padding: 30px 3.5%;
+  }
+  h1 {
+    font-size: 29px;
+    letter-spacing: -1px;
+    margin: 0 0 7px;
+  }
+  h2 {
+    font-size: 16px;
+    margin: 0;
+    letter-spacing: -0.3px;
+  }
+  .muted,
+  p {
+    font-size: 13px;
+    color: #69738c;
+    margin: 0;
+    line-height: 1.6;
+  }
+  .tag {
+    background: #eeeaff;
+    color: #5949cc;
+    padding: 7px 10px;
+    border-radius: 7px;
+    font-size: 12px;
+    font-weight: bold;
+  }
+  .grid {
+    display: grid;
+    gap: 18px;
+    margin: 22px 0;
+    grid-template-columns: repeat(4, 1fr);
+  }
+  .charts {
+    grid-template-columns: 1fr 1.3fr;
+  }
+  section,
+  dialog,
+  .metric {
+    background: white;
+    border: 1px solid #e4e6ef;
+    border-radius: 14px;
+    padding: 21px;
+    box-shadow: 0 2px 4px #20284d04;
+    min-width: 0;
+  }
+  .metric {
+    text-align: left;
+    color: #626b84;
+    font-size: 13px;
+  }
+  .metric strong {
+    display: block;
+    font-size: 32px;
+    color: #171f39;
+    letter-spacing: -1px;
+    margin-top: 9px;
+  }
+  .icon {
+    background: #f1efff;
+    color: #6853de;
+    padding: 8px;
+    border-radius: 10px;
+    display: inline-flex;
+  }
+  .ring {
+    width: 154px;
+    aspect-ratio: 1;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    flex: none;
+  }
+  .ring div {
+    background: white;
+    width: 116px;
+    height: 116px;
+    display: grid;
+    align-content: center;
+    text-align: center;
+    border-radius: 50%;
+    font-size: 27px;
+    font-weight: bold;
+  }
+  .legend {
+    flex: 1;
+    max-width: 190px;
+  }
+  .legend button,
+  .bar {
+    width: 100%;
+    padding: 6px 0;
+    border: 0;
+    font-size: 13px;
+  }
+  .legend button:hover,
+  .bar:hover {
+    color: #6954eb;
+  }
+  i {
+    display: inline-block;
+    width: 9px;
+    height: 9px;
+    border-radius: 3px;
+    margin-right: 8px;
+  }
+  .track {
+    display: flex;
+    height: 10px;
+    border-radius: 4px;
+    background: #f1f2f8;
+    overflow: hidden;
+    flex: 1;
+  }
+  .bar span:first-child {
+    width: 100px;
+    text-align: left;
+  }
+  .bar b {
+    width: 30px;
+    text-align: right;
+  }
+  .bar {
+    height: 38px;
+  }
+  .table {
+    padding: 0;
+    overflow: hidden;
+  }
+  .tools {
+    padding: 18px 21px;
+    flex-wrap: wrap;
+  }
+  select {
+    font-size: 13px;
+    padding: 9px;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    text-align: left;
+    font-size: 13px;
+  }
+  td,
+  th {
+    padding: 15px 20px;
+    border-block: 1px solid #eef0f6;
+    max-width: 330px;
+    overflow-wrap: anywhere;
+  }
+  th {
+    font-size: 12px;
+    background: #f8f9fc;
+    color: #67718a;
+  }
+  tbody tr {
+    cursor: pointer;
+  }
+  tbody tr:hover {
+    background: #faf9ff;
+  }
+  td b {
+    color: #5949cc;
+  }
+  .badge {
+    display: inline-block;
+    padding: 5px 9px;
+    font-weight: bold;
+    border-radius: 6px;
+    font-size: 12px;
+  }
+  dialog {
+    width: min(520px, 94%);
+    color: inherit;
+    overflow-wrap: anywhere;
+  }
+  dialog::backdrop {
+    background: #12173066;
+  }
+  dialog p {
+    white-space: pre-wrap;
+    margin: 10px 0;
+  }
+  button:disabled {
+    opacity: 0.4;
+    cursor: default;
+  }
+  @media (max-width: 1100px) {
+    .charts {
+      grid-template-columns: 1fr;
+    }
+    .metric {
+      padding: 12px;
+    }
+    .grid {
+      gap: 10px;
+    }
+  }
+  @media (max-width: 800px) {
+    aside {
+      position: static;
+      width: 100%;
+      padding: 12px;
+      display: flex;
+      overflow: auto;
+    }
+    aside button {
+      width: auto;
+      white-space: nowrap;
+    }
+    .logo {
+      margin: 0 10px;
+    }
+    small {
+      display: none;
+    }
+    main {
+      margin: 0;
+    }
+    .grid:not(.charts) {
+      grid-template-columns: 1fr 1fr;
+    }
+    .flex,
+    .line {
+      flex-wrap: wrap;
+    }
+    .ring {
+      width: 134px;
+    }
+    .legend {
+      min-width: 108px;
+    }
+    .bar {
+      flex-wrap: nowrap;
+    }
+    header {
+      gap: 3px;
+    }
+    .metric .icon {
+      display: none;
+    }
+  }
+  .provider {
+    width: 100%;
+    text-align: left;
+    padding: 16px;
+    margin-top: 10px;
+  }
+  .provider p,
+  fieldset p {
+    margin-top: 6px;
+  }
+  fieldset {
+    border: none;
+    padding: 0;
+    margin: 0;
+  }
+  fieldset input {
+    display: block;
+    width: 100%;
+    margin-top: 6px;
+  }
+  fieldset label {
+    display: block;
+    margin: 16px 0;
+    font-weight: 600;
+  }
+  fieldset input {
+    font-weight: 400;
+  }
+  .primary {
+    color: white;
+    background: #624fde;
+  }
+  #theme {
+    margin-left: auto;
+  }
+  html.dark {
+    color-scheme: dark;
+  }
+  .dark body {
+    background: #0e1220;
+    color: #edf0ff;
+  }
+  .dark
+    :is(header, section, dialog, .metric, button, input, select, .ring div) {
+    background: #191f32;
+    color: #edf0ff;
+    border-color: #323b55;
+  }
+  .dark aside {
+    background: #111627;
+  }
+  .dark aside button {
+    background: transparent;
+    color: #c6cbe2;
+  }
+  .dark .active,
+  .dark .primary {
+    background: #6956e9;
+    color: white;
+  }
+  .dark :is(input, select, th, .track) {
+    background: #101627;
+  }
+  .dark :is(th, td) {
+    border-color: #303952;
+  }
+  .dark :is(p, th, .muted, .metric) {
+    color: #b3bed8;
+  }
+  .dark :is(td b, .tag) {
+    color: #b5aaff;
+  }
+  .dark .metric strong {
+    color: #f2f4ff;
+  }
+  .dark :is(.icon, .tag) {
+    background: #302b55;
+    color: #c8beff !important;
+  }
+  .dark :is(button:hover, tbody tr:hover) {
+    background: #29324c;
+    color: white;
+  }
+  .dark .badge {
+    color: #fff !important;
+  }
+  @media (max-width: 700px) {
+    header {
+      flex-wrap: wrap;
+    }
+    header input {
+      width: 100%;
+    }
+  }
+</style>
+<aside>
+  <div class="logo">
+    <svg width="34" height="34" viewBox="0 0 34 34">
+      <path fill="#9d8aff" d="M17 1 0 32h10L20 13Z" />
+      <path fill="#68dcff" d="M17 1 34 32H24L14 13Z" />
+      <path fill="#745aff" d="M10 32 17 19 24 32Z" /></svg
+    >Prism
+  </div>
+  <nav style="display: contents"></nav>
+</aside>
+<main>
+  <header>
+    <input
+      placeholder="Search CVE, CWE, asset or repository…"
+      type="search"
+      aria-label="Search"
+    /><button id="theme"></button><button id="status" class="tag"></button>
+  </header>
+  <article>
+    <div class="line">
+      <div>
+        <h1></h1>
+        <p id="subtitle"></p>
+      </div>
+      <button id="reset">Reset filters</button>
+    </div>
+    <div class="grid" id="metrics"></div>
+    <div class="grid charts">
+      <section>
+        <h2>Findings by severity</h2>
+        <div
+          id="donut"
+          class="line"
+          style="margin-top: 24px; justify-content: space-evenly"
+        ></div>
+      </section>
+      <section>
+        <h2 id="chartTitle"></h2>
+        <div id="bars" style="margin-top: 15px"></div>
+      </section>
+    </div>
+    <section class="table">
+      <div class="line tools">
+        <h2 id="heading"></h2>
+        <div class="flex">
+          <select id="severity" aria-label="Severity"></select
+          ><select id="source" aria-label="Source"></select
+          ><select id="group" aria-label="Group by">
+            <option>All findings</option>
+            <option>By asset</option>
+            <option>By repository</option>
+          </select>
+        </div>
+      </div>
+      <div style="overflow: auto"><table></table></div>
+      <div class="line tools">
+        <p id="count"></p>
+        <div class="flex">
+          <button id="prev">Previous</button><button id="next">Next</button>
+        </div>
+      </div>
+    </section>
+  </article>
+</main>
+<dialog>
+  <button style="float: right" onclick="this.parentNode.close()">Close</button>
+  <div id="detail"></div>
+</dialog>
+<script>
+  const $ = (s) => document.querySelector(s),
+    esc = (s) =>
+      String(s ?? "")
+        .replaceAll("&", "&amp;")
+        .replaceAll("<", "&lt;")
+        .replaceAll(">", "&gt;");
+  const paths = [
+    "M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z",
+    "M12 2L3 6v6q0 6 9 10 9-4 9-10V6z M12 8v5m0 3v.1",
+    "M2 4h20v13H2z M12 17v4m-5 0h10",
+    "M3 3h18v7H3z M3 14h18v7H3z M7 6v1m0 10v1",
+    "M7 6l-6 6 6 6m10-12 6 6-6 6M14 3l-4 18",
+    "M10 3q0 9 9 9-9 0-9 10 0-10-9-10 9 0 9-9M19 1v7m-4-4h8",
+    "M12 2l10 6-10 6L2 8z M2 13l10 6 10-6",
+    "M4 8a9 9 0 0116 0l-1-5m1 5h-5M20 16a9 9 0 01-16 0l1 5m-1-5h5",
+  ];
+  const icon = (i) =>
+    '<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="' +
+    paths[i] +
+    '"/></svg>';
+  const pages = [
+      "Overview",
+      "Findings",
+      "Workstations",
+      "Servers",
+      "Code",
+      "AI",
+      "Other",
+      "Data sources",
+    ],
+    colors = ["#e83d64", "#ff8746", "#f5bf39", "#6388ee", "#72c6bb", "#adb5ca"];
+  let page = 0,
+    start = 0,
+    focusAsset = null;
+  function theme(dark) {
+    document.documentElement.classList.toggle("dark", dark);
+    $("#theme").textContent = dark ? "☀ Light mode" : "☾ Dark mode";
+  }
+  theme(window.matchMedia?.("(prefers-color-scheme: dark)").matches);
+  try {
+    if (localStorage.theme) theme(localStorage.theme === "dark");
+  } catch {}
+  $("#theme").onclick = () => {
+    theme(!document.documentElement.classList.contains("dark"));
+    try {
+      localStorage.theme = document.documentElement.classList.contains("dark")
+        ? "dark"
+        : "light";
+    } catch {}
+  };
+  async function init() {
+    const data = window.sample || (await (await fetch("/data")).json());
+    const { rows, levels, statuses, live } = data,
+      sev = $("#severity"),
+      src = $("#source"),
+      group = $("#group"),
+      search = $("input");
+    function modal(html) {
+      $("#detail").innerHTML = html;
+      $("dialog").showModal();
+    }
+    function integrations() {
+      modal(
+        `<h2>Data sources</h2><p>${live ? "Daily sync at midnight UTC. Select a source to manage it." : "Demo only. Use the live dashboard to save credentials."}</p>` +
+          Object.entries(statuses)
+            .map(
+              ([name, s], i) =>
+                `<button class="provider" data-provider="${i}"><strong>${esc(name)}</strong><p>${live ? (s.stored ? "Encrypted · " : s.error === "Unconfigured" ? "" : "Environment · ") + esc(s.error || "Imported") : "Simulated"}${live && s.stamp ? " · Last import " + new Date(s.stamp).toLocaleString() : ""}</p></button>`,
+            )
+            .join(""),
+      );
+      document
+        .querySelectorAll("[data-provider]")
+        .forEach(
+          (el) =>
+            (el.onclick = () =>
+              configure(Object.keys(statuses)[el.dataset.provider])),
+        );
+    }
+    function configure(source) {
+      const schemas = {
+        "AWS Inspector": [
+          ["AWS_REGIONS", "Regions", "eu-west-2, eu-west-1"],
+          ["AWS_ACCESS_KEY_ID", "Access key ID"],
+          ["AWS_SECRET_ACCESS_KEY", "Secret access key"],
+        ],
+        "Defender for Endpoint": [
+          ["MDE_TENANT", "Directory (tenant) ID", "Tenant ID"],
+          ["MDE_CLIENT", "Application (client) ID", "Client ID"],
+          ["MDE_SECRET", "Client secret value"],
+        ],
+        GitLab: [
+          ["GITLAB_URL", "GitLab URL", "https://gitlab.com"],
+          ["GITLAB_PROJECTS", "Project paths", "group/repo, group/another"],
+          ["GITLAB_TOKEN", "Personal access token"],
+        ],
+      };
+      const fields = schemas[source],
+        s = statuses[source];
+      if (!fields) return;
+      modal(`<button id="back">‹ Sources</button><h2 style="margin-top:20px">${esc(source)}</h2>
+      <p>${!live ? "Read-only preview. Open the live dashboard to configure." : s.stored ? "Encrypted configuration saved. Enter all fields to replace it." : "Save credentials for daily imports. You can sync manually after saving."}</p>
+      <form method="post" autocomplete="off"><fieldset ${live ? "" : "disabled"}>
+      ${fields.map(([key, label, hint]) => `<label>${label}<input required name="${key}" type="${hint ? "text" : "password"}" autocomplete="off" placeholder="${hint || "Write only"}" ${key === "GITLAB_URL" ? 'value="https://gitlab.com"' : ""}></label>`).join("")}
+      <label>Prism admin token<input required name="admin" type="password" autocomplete="off"></label>
+      <p>Read locally with <code>cat ~/.config/prism/admin.token</code></p>
+      <div class="flex"><button class="primary" value="save">Save encrypted</button>
+      ${s.stored || s.error !== "Unconfigured" ? '<button formnovalidate value="sync">Sync saved settings</button>' : ""}
+      ${s.stored ? '<button formnovalidate value="remove">Remove</button>' : ""}</div>
+      </fieldset><p role="status"></p></form>`);
+      $("#back").onclick = integrations;
+      $("form").onsubmit = async (e) => {
+        e.preventDefault();
+        if (!live) return;
+        const action = e.submitter.value,
+          form = e.target,
+          msg = form.querySelector("[role=status]");
+        if (
+          action === "remove" &&
+          !confirm(
+            "Remove stored credentials? Existing findings remain. Environment credentials will take effect if set.",
+          )
+        )
+          return;
+        const { admin, ...config } = Object.fromEntries(new FormData(form));
+        form.querySelector("fieldset").disabled = true;
+        msg.textContent = action === "sync" ? "Importing…" : "Updating…";
+        try {
+          const response = await fetch("/config", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              source,
+              action,
+              admin,
+              config: action === "save" ? config : undefined,
+            }),
+          });
+          if (!response.ok) {
+            msg.textContent =
+              {
+                403: "Check your admin token.",
+                409: "Sync in progress. Try again later.",
+                400: "Check the required fields, regions, HTTPS URL or project paths.",
+              }[response.status] || "Update failed.";
+            return;
+          }
+          form.reset();
+          sessionStorage.setItem("showSources", "1");
+          location.reload();
+        } catch {
+          msg.textContent = "Unable to reach Prism.";
+        } finally {
+          form.querySelector("fieldset").disabled = false;
+        }
+      };
+    }
+    if (live && sessionStorage.getItem("showSources")) {
+      sessionStorage.removeItem("showSources");
+      integrations();
+    }
+    $("dialog").onclose = () => {
+      $("#detail").replaceChildren();
+    };
+    $("#status").textContent = live
+      ? Object.values(statuses).some((v) => v.error)
+        ? "Check sources"
+        : "Source status"
+      : "Demo data · Sources";
+    $("#status").onclick = integrations;
+    $("nav").innerHTML = pages
+      .map(
+        (p, i) =>
+          (i === 2
+            ? "<small>Environments</small>"
+            : i === 7
+              ? "<small>Management</small>"
+              : "") +
+          "<button>" +
+          icon(i) +
+          p +
+          "</button>",
+      )
+      .join("");
+    const nav = document.querySelectorAll("nav button");
+    nav.forEach(
+      (b, i) =>
+        (b.onclick = () => {
+          if (i === 7) return integrations();
+          page = i;
+          reset();
+          if (i === 1) search.focus();
+        }),
+    );
+    function options(el, label, items) {
+      el.add(new Option(label, ""));
+      items.forEach((x) => el.add(new Option(x, x)));
+    }
+    options(sev, "All severities", levels);
+    options(src, "All sources", Object.keys(statuses));
+    function update() {
+      start = 0;
+      render();
+    }
+    function reset() {
+      focusAsset = null;
+      sev.value = src.value = search.value = "";
+      group.selectedIndex = 0;
+      update();
+    }
+    $("#reset").onclick = reset;
+    for (const el of [sev, src, search, group])
+      el.oninput = () => {
+        focusAsset = null;
+        update();
+      };
+    $("#prev").onclick = () => {
+      start -= 10;
+      render();
+    };
+    $("#next").onclick = () => {
+      start += 10;
+      render();
+    };
+    const rank = (r) => levels.indexOf(r.severity);
+    rows.sort((a, b) => rank(a) - rank(b) || a.asset.localeCompare(b.asset));
+    function render() {
+      nav.forEach((b, i) => b.classList.toggle("active", i === page));
+      const mode = group.selectedIndex,
+        q = search.value.trim().toLowerCase();
+      let list = rows.filter(
+        (r) =>
+          (page < 2 || r.area === pages[page]) &&
+          (!sev.value || r.severity === sev.value) &&
+          (!src.value || r.source === src.value) &&
+          (!focusAsset || r.asset === focusAsset) &&
+          (mode === 2
+            ? r.area === "Code"
+            : mode === 1
+              ? r.area !== "Code"
+              : true) &&
+          Object.values(r).join(" ").toLowerCase().includes(q),
+      );
+      $("h1").textContent = page ? pages[page] : "Executive overview";
+      $("#subtitle").textContent = focusAsset
+        ? "Showing " + focusAsset
+        : page === 5
+          ? "AI inventory · Sample coverage only. No live AI connector configured."
+          : page === 3
+            ? "Windows and Linux server findings"
+            : page === 4
+              ? "GitLab repository findings"
+              : page === 2
+                ? "Windows endpoint findings"
+                : "Open findings across your environments";
+      let counts = levels.map(
+          (l) => list.filter((r) => r.severity === l).length,
+        ),
+        n = list.length;
+      const byAsset = new Map();
+      for (const r of list) {
+        if (!byAsset.has(r.asset)) byAsset.set(r.asset, []);
+        byAsset.get(r.asset).push(r);
+      }
+      $("#metrics").innerHTML = [
+        "Open findings",
+        "Critical",
+        "High severity",
+        page === 4 || mode === 2
+          ? "Affected repos"
+          : page < 2
+            ? "Assets & repos"
+            : "Affected assets",
+      ]
+        .map(
+          (s, i) =>
+            '<button class="metric"><div class="line">' +
+            s +
+            '<span class="icon" style="color:' +
+            ["#6758de", "#dc3153", "#f47934", "#407fe7"][i] +
+            '">' +
+            icon([1, 1, 7, 6][i]) +
+            "</span></div><strong>" +
+            [n, counts[0], counts[1], byAsset.size][i] +
+            "</strong></button>",
+        )
+        .join("");
+      document.querySelectorAll(".metric").forEach(
+        (b, i) =>
+          (b.onclick = () => {
+            if (i === 3) group.selectedIndex = page === 4 || mode === 2 ? 2 : 1;
+            else sev.value = levels[i - 1] || "";
+            update();
+          }),
+      );
+      let sum = 0;
+      const gradient = counts
+        .map(
+          (c, i) =>
+            colors[i] + " " + sum + "% " + (sum += (100 * c) / (n || 1)) + "%",
+        )
+        .join(",");
+      $("#donut").innerHTML =
+        '<div class="ring" style="background:' +
+        (n ? "conic-gradient(" + gradient + ")" : "#eee") +
+        '"><div>' +
+        n +
+        '<p>Total</p></div></div><div class="legend">' +
+        counts
+          .map((c, i) =>
+            c || i < 4
+              ? '<button class="line" data-level="' +
+                i +
+                '"><span><i style="background:' +
+                colors[i] +
+                '"></i>' +
+                levels[i] +
+                "</span><b>" +
+                c +
+                "</b></button>"
+              : "",
+          )
+          .join("") +
+        "</div>";
+      document.querySelectorAll("[data-level]").forEach(
+        (b) =>
+          (b.onclick = () => {
+            sev.value = levels[b.dataset.level];
+            update();
+          }),
+      );
+      let key = page < 2 ? "area" : "platform";
+      $("#chartTitle").textContent =
+        page < 2 ? "Exposure by environment" : "Top platforms by findings";
+      let bars = [...new Set(list.map((r) => r[key]))]
+        .map((k) => [k, list.filter((r) => r[key] === k)])
+        .sort((a, b) => b[1].length - a[1].length)
+        .slice(0, 5);
+      $("#bars").innerHTML =
+        bars
+          .map(
+            ([k, a]) =>
+              '<button class="line bar"><span>' +
+              esc(k) +
+              '</span><span class="track">' +
+              levels
+                .map(
+                  (l, i) =>
+                    '<span style="background:' +
+                    colors[i] +
+                    ";width:" +
+                    (100 * a.filter((r) => r.severity === l).length) /
+                      bars[0][1].length +
+                    '%"></span>',
+                )
+                .join("") +
+              "</span><b>" +
+              a.length +
+              "</b></button>",
+          )
+          .join("") || "<p>No matching findings</p>";
+      document.querySelectorAll(".bar").forEach(
+        (b, i) =>
+          (b.onclick = () => {
+            if (page < 2) page = pages.indexOf(bars[i][0]);
+            else search.value = bars[i][0];
+            update();
+          }),
+      );
+      let result = mode
+        ? [...byAsset.values()].sort(
+            (a, b) => rank(a[0]) - rank(b[0]) || b.length - a.length,
+          )
+        : list;
+      $("#heading").textContent = [
+        "Priority findings",
+        "Assets",
+        "Repositories",
+      ][mode];
+      const badge = (r) =>
+        '<span class="badge" style="background:' +
+        colors[rank(r)] +
+        "20;color:" +
+        ["#ba2148", "#b7480a", "#936300", "#295ec4", "#176b62", "#546280"][
+          rank(r)
+        ] +
+        '">' +
+        r.severity +
+        "</span>";
+      let slice = result.slice(start, start + 10);
+      $("table").innerHTML =
+        "<thead><tr>" +
+        (mode
+          ? ["Highest severity", "Asset / Repository", "Platform", "Findings"]
+          : [
+              "Severity",
+              "Identifier",
+              "Finding",
+              "Asset / Repository",
+              "Source",
+            ]
+        )
+          .map((x) => "<th>" + x + "</th>")
+          .join("") +
+        "</tr></thead><tbody>" +
+        slice
+          .map((a) => {
+            let r = mode ? a[0] : a;
+            return (
+              '<tr tabindex="0"><td>' +
+              badge(r) +
+              "</td><td><b>" +
+              esc(mode ? r.asset : r.code) +
+              "</b></td><td>" +
+              esc(mode ? r.platform : r.title) +
+              "</td><td>" +
+              esc(mode ? a.length : r.asset) +
+              "</td>" +
+              (mode ? "" : "<td>" + esc(r.source) + "</td>") +
+              "</tr>"
+            );
+          })
+          .join("") +
+        "</tbody>";
+      document.querySelectorAll("tbody tr").forEach((tr, i) => {
+        tr.onkeydown = (e) => {
+          if (e.key === "Enter") tr.click();
+        };
+        tr.onclick = () => {
+          let r = slice[i];
+          if (mode) {
+            focusAsset = r[0].asset;
+            group.selectedIndex = 0;
+            update();
+            return;
+          }
+          modal(
+            badge(r) +
+              "<p>" +
+              esc(r.code) +
+              "</p><h2>" +
+              esc(r.title) +
+              "</h2><p>" +
+              esc([r.asset, r.platform, r.source].join(" · ")) +
+              "</p><p>" +
+              esc(r.detail) +
+              "</p>",
+          );
+        };
+      });
+      $("#count").textContent = result.length
+        ? start + 1 + "–" + (start + slice.length) + " of " + result.length
+        : "No matching results";
+      $("#prev").disabled = !start;
+      $("#next").disabled = start + 10 >= result.length;
+    }
+    render();
+  }
+  init().catch((e) => {
+    $("h1").textContent = "Could not load findings";
+    console.error(e);
+  });
+</script>

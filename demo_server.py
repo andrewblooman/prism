@@ -1,0 +1,93 @@
+"""Read-only React preview. Uses only the built-in sample generator."""
+
+import datetime as dt
+import random
+from pathlib import Path
+from fastapi import FastAPI
+from fastapi.responses import HTMLResponse
+from fastapi.staticfiles import StaticFiles
+import app as samples
+
+app = FastAPI(openapi_url=None)
+dist = Path(__file__).parent / "ui/dist"
+
+
+@app.get("/api/data")
+def demo():
+    rng = random.Random(102)
+    now = dt.datetime.now(dt.timezone.utc)
+    assets = {}
+    rows = []
+    events = []
+
+    def add(source, items):
+        for r in items:
+            key = source, r["asset"]
+            a = assets.setdefault(
+                key,
+                dict(
+                    id=len(assets) + 1,
+                    name=r["asset"],
+                    external_id=r["asset"],
+                    area=r["area"],
+                    source=source,
+                    platform=r["platform"],
+                    canonical=None,
+                ),
+            )
+            oid = len(rows) + 1
+            age = rng.randrange(1, 125)
+            first = now - dt.timedelta(days=age, hours=rng.randrange(24))
+            last = now
+
+            def record(state, at):
+                events.append(
+                    dict(id=len(events) + 1, observation=oid, state=state, at=at)
+                )
+
+            record("Open", first)
+            status = "Open"
+            if age > 7 and rng.random() < 0.42:
+                status = "Resolved"
+                last = first + dt.timedelta(days=rng.randrange(1, age - 1))
+                record(status, last)
+                if rng.random() < 0.17:
+                    status = "Reopened"
+                    record(status, last + dt.timedelta(days=1))
+                    last = now
+            rows.append(
+                dict(
+                    **r,
+                    id=oid,
+                    asset_id=a["id"],
+                    component=None,
+                    first_seen=first,
+                    last_seen=last,
+                    state=status,
+                )
+            )
+
+    samples.seed(add)
+    providers = [
+        dict(source=s, mode="Simulated", stamp=now, error="") for s in samples.sources
+    ]
+    return dict(
+        role="Demo",
+        providers=providers,
+        assets=list(assets.values()),
+        rows=rows,
+        events=sorted(events, key=lambda e: e["at"], reverse=True),
+        runs=[],
+        audit=[],
+    )
+
+
+@app.get("/")
+def home():
+    return HTMLResponse(
+        (dist / "index.html").read_text().replace("<html ", '<html data-demo="true" '),
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+app.mount("/", StaticFiles(directory=dist))
