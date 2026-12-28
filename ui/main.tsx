@@ -1,3 +1,5 @@
+import { Remediation, Coverage, type Operations } from "./Operations";
+import { ListChecks, ScanLine } from "lucide-react";
 import { Catalogue, Inventory, Assign, attributes } from "./Catalogue";
 import { BookOpen } from "lucide-react";
 import {
@@ -89,38 +91,39 @@ type Row = Analysis & {
   last_seen: string;
 };
 type Evidence = Row & { asset: Asset };
-export type Snapshot = Policy & {
-  role: string;
-  assets: Asset[];
-  rows: Row[];
-  rules: {
-    id: number;
-    selector: string;
-    pattern: string;
-    properties: Record<string, string>;
-  }[];
-  providers: {
-    hour: number;
-    paused: boolean;
-    expires: string | null;
-    updated: string | null;
-    running: boolean;
-    source: string;
-    mode: string;
-    error: string;
-    stamp: string;
-  }[];
-  events: { id: number; observation: number; state: string; at: string }[];
-  runs: {
-    id: number;
-    source: string;
-    result: string;
-    started: string;
-    finished: string;
-    total: number;
-  }[];
-  audit: { id: number; source: string; action: string; at: string }[];
-};
+export type Snapshot = Operations &
+  Policy & {
+    role: string;
+    assets: Asset[];
+    rows: Row[];
+    rules: {
+      id: number;
+      selector: string;
+      pattern: string;
+      properties: Record<string, string>;
+    }[];
+    providers: {
+      hour: number;
+      paused: boolean;
+      expires: string | null;
+      updated: string | null;
+      running: boolean;
+      source: string;
+      mode: string;
+      error: string;
+      stamp: string;
+    }[];
+    events: { id: number; observation: number; state: string; at: string }[];
+    runs: {
+      id: number;
+      source: string;
+      result: string;
+      started: string;
+      finished: string;
+      total: number;
+    }[];
+    audit: { id: number; source: string; action: string; at: string }[];
+  };
 const levels = ["Critical", "High", "Medium", "Low", "Info", "Unknown"],
   colors = ["#ed5076", "#f9934a", "#ecba39", "#699afa", "#40bfbd", "#8997ae"];
 const pages = [
@@ -139,6 +142,8 @@ const pages = [
   "Risk exceptions",
   "Executive report",
   "Vulnerabilities",
+  "Remediation",
+  "Coverage",
 ];
 const domains: Record<
   number,
@@ -214,6 +219,8 @@ const icons = [
   FileCheck,
   ChartColumn,
   BookOpen,
+  ListChecks,
+  ScanLine,
 ];
 const fields: Record<string, string[][]> = {
   "AWS Inspector": [
@@ -279,6 +286,8 @@ function App() {
     document.documentElement.classList.toggle("dark", dark);
     localStorage.theme = dark ? "dark" : "light";
   }, [dark]);
+  const [seed, seedPlan] = useState<number[]>([]),
+    [initial, openPlan] = useState(0);
   const [data, set] = useState<Snapshot>(),
     [busy, wait] = useState(false),
     [msg, say] = useState(""),
@@ -346,6 +355,8 @@ function App() {
     filter([]);
   }
   function navigate(i: number) {
+    seedPlan([]);
+    openPlan(0);
     reset(i);
     go(i);
     say("");
@@ -379,6 +390,10 @@ function App() {
       if (path) {
         const result = await call(path, body);
         say(result.message);
+        if (path === "plans") {
+          seedPlan([]);
+          openPlan(0);
+        }
         if (path === "config" && (body as { action: string }).action === "test")
           return;
         edit("");
@@ -680,7 +695,7 @@ function App() {
           <img src="/prism.svg" alt="" width="34" height="34" />
           Prism
         </div>
-        {[0, 14, 1, 2, 3, 4, 5, 6, 7, 10, 11, 12, 13, 8, 9].map((i) => {
+        {[0, 14, 1, 2, 3, 4, 5, 6, 7, 10, 15, 11, 12, 13, 16, 8, 9].map((i) => {
           const p = pages[i];
           const Icon = icons[i];
           return (
@@ -775,7 +790,14 @@ function App() {
               {busy ? "Working…" : msg}
             </div>
           )}
-          {page === 14 ? (
+          {page === 15 ? (
+            <Remediation
+              key={initial + "-" + seed.join(",") + "-" + data.plans.length}
+              {...{ data, busy, load, pick, seed, initial }}
+            />
+          ) : page === 16 ? (
+            <Coverage {...{ data, busy, load, pick }} />
+          ) : page === 14 ? (
             <Catalogue {...{ data, q, pick }} />
           ) : page >= 10 ? (
             <RiskPage key={page} {...{ data, page, load, busy }} />
@@ -1876,6 +1898,32 @@ function App() {
                 {r.severity} · {r.asset.platform}
                 {r.component ? " · " + r.component : ""}
               </p>
+              <div className="flex panel">
+                {data.plans
+                  .filter((p) => p.items.includes(r.id))
+                  .map((p) => (
+                    <button
+                      key={p.id}
+                      onClick={() => {
+                        navigate(15);
+                        openPlan(p.id);
+                      }}
+                    >
+                      {p.title} · {p.status}
+                    </button>
+                  ))}
+                {admin && r.state !== "Resolved" && (
+                  <button
+                    onClick={() => {
+                      navigate(15);
+                      seedPlan([r.id]);
+                      openPlan(-1);
+                    }}
+                  >
+                    Plan remediation
+                  </button>
+                )}
+              </div>
               <RiskDetail {...{ r, data, load, busy }} />
               {r.software && <p>Software · {r.software}</p>}
               {r.guidance && <p>Remediation · {r.guidance}</p>}

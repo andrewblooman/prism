@@ -93,3 +93,19 @@ SLA compliance measures currently open source observations before correlation. D
 Administrators can accept an individual observation with a reason and expiry date, or revoke the acceptance. The exception ends at the start of the expiry date in UTC. The original deadline still applies after expiry. Resolution ends acceptance and reopening starts a new SLA interval. The shared admin role provides no individual attribution or second approver.
 
 Executive report supports browser print or Save as PDF. CSV exports contain one row per matching source observation, including evidence behind correlated findings. Treat exports as sensitive. The read-only demo uses synthetic scores and dates.
+
+## Remediation and coverage
+
+Migration 004 adds plans, linked source observations, plan history and expected inventory. Existing findings are preserved. Administrators can start a plan from the investigation panel or use Remediation to select up to 5,000 open observations. Assign a team or owner, set a due date and record investigation notes. Membership is fixed at creation. Remediation dates track the work plan separately from severity-based SLAs. The shared admin role and automatic sync changes appear in plan history. All signed-in users can read notes.
+
+Successful imports move a plan to Awaiting verification once all linked observations are resolved. Check that the source scope still covers the asset and verify the fix independently. An administrator must record evidence before setting Verified. If a linked observation reappears, the plan reopens automatically.
+
+Coverage compares expected inventory with source records by account and exact external ID. Administrators can paste CSV per account, using the external ID shown in each asset profile. Use a dated assessment from an authoritative inventory or leave the date blank when unknown.
+
+```csv
+external_id,name,assessed
+asset-001,Payments server,2026-12-01
+asset-002,Unconfirmed device,
+```
+
+Import updates the listed rows, including clearing assessment dates when blank. Replace removes other expected rows for that account after confirmation. Neither operation changes findings. Coverage uses calendar days in UTC including today. It is unknown until expected inventory is supplied. Missing findings do not establish a clean scan. Possible duplicate flags use matching names across distinct identities and require manual review.

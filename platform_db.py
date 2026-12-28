@@ -92,5 +92,8 @@ def reconcile(c, source, rows):
         returning o.id) insert into events(observation,state) select id,'Resolved' from gone""",
         (source, list(observed)),
     )
+    from remediation import reconcile_plans
+
+    reconcile_plans(c, source)
     apply(c, source)
     return len(observed)
