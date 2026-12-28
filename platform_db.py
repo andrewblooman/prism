@@ -38,23 +38,32 @@ def migrate():
 
 
 def reconcile(c, source, rows):
+    from ownership import apply
+
     assets = {}
     observed = set()
     for r in rows:
         key = r.get("resource") or r["asset"]
         if key not in assets:
             assets[key] = c.execute(
-                """insert into assets(source,external_id,name,area,platform) values(%s,%s,%s,%s,%s)
-                on conflict(source,external_id) do update set name=excluded.name,area=excluded.area,platform=excluded.platform
+                """insert into assets(source,external_id,name,area,platform,cloud_tags) values(%s,%s,%s,%s,%s,%s)
+                on conflict(source,external_id) do update set name=excluded.name,area=excluded.area,platform=excluded.platform,cloud_tags=excluded.cloud_tags
                 returning id""",
-                (source, key, r["asset"], r["area"], r["platform"]),
+                (
+                    source,
+                    key,
+                    r["asset"],
+                    r["area"],
+                    r["platform"],
+                    r.get("cloud_tags", ""),
+                ),
             ).fetchone()[0]
         ident = r.get("native") or json.dumps([r["code"], r["title"]])
         oid, state, first = c.execute(
-            """insert into observations(asset_id,external_id,code,title,severity,detail,component)
-            values(%s,%s,%s,%s,%s,%s,%s)
+            """insert into observations(asset_id,external_id,code,title,severity,detail,component,cvss,guidance,software)
+            values(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
             on conflict(asset_id,external_id) do update set last_seen=now(),severity=excluded.severity,
-            title=excluded.title,detail=excluded.detail,code=excluded.code,component=excluded.component,
+            title=excluded.title,detail=excluded.detail,code=excluded.code,component=excluded.component,cvss=excluded.cvss,guidance=excluded.guidance,software=excluded.software,
             resolved_at=null,state=case when observations.state='Resolved' then 'Reopened' else observations.state end
             returning id,state,first_seen=now()""",
             (
@@ -65,6 +74,9 @@ def reconcile(c, source, rows):
                 r["severity"],
                 r["detail"],
                 r.get("component"),
+                r.get("cvss"),
+                r.get("guidance"),
+                r.get("software"),
             ),
         ).fetchone()
         if oid not in observed and (first or state == "Reopened"):
@@ -80,4 +92,5 @@ def reconcile(c, source, rows):
         returning o.id) insert into events(observation,state) select id,'Resolved' from gone""",
         (source, list(observed)),
     )
+    apply(c, source)
     return len(observed)

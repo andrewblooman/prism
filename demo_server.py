@@ -72,7 +72,16 @@ def demo():
         dict(source=s, mode="Simulated", stamp=now, error="") for s in samples.sources
     ]
     for a in assets.values():
-        a.update(critical=a["id"] % 4 == 0, exposed=a["id"] % 5 == 0)
+        a.update(
+            owner="",
+            team=["Payments", "Platform", "Workplace", ""][a["id"] % 4],
+            business_unit="Technology",
+            tags="demo",
+            cloud_tags="",
+            environment="Production" if a["id"] % 2 else "Test",
+            critical=a["id"] % 4 == 0,
+            exposed=a["id"] % 5 == 0,
+        )
     ids = sorted({i for r in rows for i in intelligence.cve.findall(r["code"])})
     exceptions = [
         dict(
@@ -99,6 +108,7 @@ def demo():
         feeds=[],
         exceptions=exceptions,
         role="Demo",
+        rules=[],
         providers=providers,
         assets=list(assets.values()),
         rows=rows,

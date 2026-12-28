@@ -1,3 +1,5 @@
+import { Catalogue, Inventory, Assign, attributes } from "./Catalogue";
+import { BookOpen } from "lucide-react";
 import {
   RiskDetail,
   RiskPage,
@@ -59,7 +61,8 @@ function views(role: string): View[] {
   }
 }
 
-type Asset = {
+type Asset = Record<keyof typeof attributes, string> & {
+  cloud_tags: string;
   critical: boolean;
   exposed: boolean;
   id: number;
@@ -71,6 +74,9 @@ type Asset = {
   platform: string;
 };
 type Row = Analysis & {
+  cvss: number | null;
+  guidance: string | null;
+  software: string | null;
   id: number;
   asset_id: number;
   code: string;
@@ -87,7 +93,23 @@ export type Snapshot = Policy & {
   role: string;
   assets: Asset[];
   rows: Row[];
-  providers: { source: string; mode: string; error: string; stamp: string }[];
+  rules: {
+    id: number;
+    selector: string;
+    pattern: string;
+    properties: Record<string, string>;
+  }[];
+  providers: {
+    hour: number;
+    paused: boolean;
+    expires: string | null;
+    updated: string | null;
+    running: boolean;
+    source: string;
+    mode: string;
+    error: string;
+    stamp: string;
+  }[];
   events: { id: number; observation: number; state: string; at: string }[];
   runs: {
     id: number;
@@ -116,6 +138,7 @@ const pages = [
   "SLA compliance",
   "Risk exceptions",
   "Executive report",
+  "Vulnerabilities",
 ];
 const domains: Record<
   number,
@@ -190,6 +213,7 @@ const icons = [
   Timer,
   FileCheck,
   ChartColumn,
+  BookOpen,
 ];
 const fields: Record<string, string[][]> = {
   "AWS Inspector": [
@@ -355,6 +379,8 @@ function App() {
       if (path) {
         const result = await call(path, body);
         say(result.message);
+        if (path === "config" && (body as { action: string }).action === "test")
+          return;
         edit("");
         pick(undefined);
       }
@@ -654,7 +680,7 @@ function App() {
           <img src="/prism.svg" alt="" width="34" height="34" />
           Prism
         </div>
-        {[0, 1, 2, 3, 4, 5, 6, 7, 10, 11, 12, 13, 8, 9].map((i) => {
+        {[0, 14, 1, 2, 3, 4, 5, 6, 7, 10, 11, 12, 13, 8, 9].map((i) => {
           const p = pages[i];
           const Icon = icons[i];
           return (
@@ -675,7 +701,7 @@ function App() {
       </aside>
       <main className={selected.length ? "inspecting" : ""}>
         <header>
-          {page < 8 ? (
+          {page < 8 || page === 14 ? (
             <input
               type="search"
               aria-label="Search"
@@ -749,64 +775,164 @@ function App() {
               {busy ? "Working…" : msg}
             </div>
           )}
-          {page >= 10 ? (
+          {page === 14 ? (
+            <Catalogue {...{ data, q, pick }} />
+          ) : page >= 10 ? (
             <RiskPage key={page} {...{ data, page, load, busy }} />
           ) : page === 8 ? (
             <>
               <p>
-                Daily at 00:00 UTC and on startup. Failed imports retain
-                previous findings.
+                Enabled accounts import on startup and daily in UTC. Failed
+                imports retain the previous snapshot. Connection tests read the
+                full configured scope without storing findings.
               </p>
               {data.providers.map((s) => (
-                <section key={s.source} className="panel line">
-                  <div>
-                    <h2>{s.source}</h2>
-                    <p>
-                      {s.mode}
-                      {s.mode !== "Unconfigured" &&
-                        " · " + (s.error || "Imported")}{" "}
-                      · Last success {date(s.stamp)}
-                    </p>
+                <section key={s.source} className="panel">
+                  <div className="line">
+                    <div>
+                      <h2>{s.source}</h2>
+                      <p>
+                        {s.mode} ·{" "}
+                        {s.running
+                          ? "Running"
+                          : s.paused
+                            ? "Paused"
+                            : s.mode === "Unconfigured"
+                              ? "Setup needed"
+                              : s.error || "Imported"}{" "}
+                        · Last success {date(s.stamp)}
+                        {s.stamp &&
+                          Date.now() - Date.parse(s.stamp) > 36 * 3600000 &&
+                          " · Stale data"}
+                      </p>
+                      <p>
+                        Daily at {String(s.hour ?? 0).padStart(2, "0")}:00 UTC{" "}
+                        {s.updated &&
+                          "· Credentials updated " + date(s.updated)}{" "}
+                        {s.expires && "· Expiry " + s.expires}
+                      </p>
+                      {s.expires &&
+                        Date.parse(s.expires) < Date.now() + 14 * 86400000 && (
+                          <p className="late">
+                            {Date.parse(s.expires) <= Date.now()
+                              ? "Credentials past recorded expiry"
+                              : "Credentials expire within 14 days"}
+                          </p>
+                        )}
+                    </div>
+                    {admin && (
+                      <div className="flex">
+                        {s.mode === "Encrypted" && (
+                          <button
+                            disabled={busy}
+                            onClick={() =>
+                              confirm(
+                                "Remove credentials and retain findings? Default accounts may fall back to environment settings.",
+                              ) &&
+                              load("config", {
+                                source: s.source,
+                                action: "remove",
+                              })
+                            }
+                          >
+                            Remove
+                          </button>
+                        )}
+                        {s.mode !== "Unconfigured" && (
+                          <>
+                            <button
+                              disabled={busy}
+                              onClick={() =>
+                                load("config", {
+                                  source: s.source,
+                                  action: "test",
+                                })
+                              }
+                            >
+                              Test saved settings
+                            </button>
+                            <button
+                              disabled={busy}
+                              onClick={() =>
+                                load("config", {
+                                  source: s.source,
+                                  action: "sync",
+                                })
+                              }
+                            >
+                              Sync now
+                            </button>
+                          </>
+                        )}
+                        <button
+                          className="primary"
+                          disabled={busy}
+                          onClick={() => {
+                            say("");
+                            edit(s.source);
+                          }}
+                        >
+                          Configure
+                        </button>
+                        {fields[s.source] && (
+                          <button
+                            disabled={busy}
+                            onClick={() => {
+                              say("");
+                              edit(s.source + " / ");
+                            }}
+                          >
+                            Add account
+                          </button>
+                        )}
+                      </div>
+                    )}
                   </div>
                   {admin && (
-                    <div className="flex">
-                      {s.mode === "Encrypted" && (
-                        <button
-                          disabled={busy}
-                          onClick={() =>
-                            confirm(
-                              "Remove stored settings? Environment credentials may take effect. Existing findings remain.",
-                            ) &&
-                            load("config", {
-                              source: s.source,
-                              action: "remove",
-                            })
-                          }
-                        >
-                          Remove
-                        </button>
-                      )}
-                      {s.mode !== "Unconfigured" && (
-                        <button
-                          disabled={busy}
-                          onClick={() =>
-                            load("config", { source: s.source, action: "sync" })
-                          }
-                        >
-                          Sync now
-                        </button>
-                      )}
-                      <button
-                        className="primary"
-                        disabled={busy}
-                        onClick={() => {
-                          say("");
-                          edit(s.source);
+                    <details>
+                      <summary>Schedule and credential reminders</summary>
+                      <form
+                        className="flex tools"
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          const f = new FormData(e.currentTarget);
+                          load("schedule", {
+                            source: s.source,
+                            hour: Number(f.get("hour")),
+                            paused: f.has("paused"),
+                            expires: f.get("expires") || null,
+                          });
                         }}
                       >
-                        Configure
-                      </button>
-                    </div>
+                        <label>
+                          Daily hour (UTC){" "}
+                          <select name="hour" defaultValue={s.hour}>
+                            {Array.from({ length: 24 }, (_, i) => (
+                              <option key={i} value={i}>
+                                {String(i).padStart(2, "0")}:00
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                        <label>
+                          <input
+                            name="paused"
+                            type="checkbox"
+                            defaultChecked={s.paused}
+                          />{" "}
+                          Pause imports
+                        </label>
+                        <label>
+                          Credential expiry{" "}
+                          <input
+                            type="date"
+                            name="expires"
+                            defaultValue={s.expires || ""}
+                          />
+                        </label>
+                        <button disabled={busy}>Save schedule</button>
+                      </form>
+                    </details>
                   )}
                 </section>
               ))}
@@ -845,41 +971,7 @@ function App() {
               {!data.runs.length && <p>No imports yet.</p>}
             </section>
           ) : page === 2 ? (
-            <section className="panel">
-              <h2>{inventory.length} source assets</h2>
-              <p>
-                {scope.length > 0 && "Filtered to selected assets. "}Select an
-                asset to view its identity or map reports from different
-                sources.
-              </p>
-              <Table
-                cols={[
-                  "Asset",
-                  "Platform",
-                  "Source",
-                  "Shared ID",
-                  "Open observations",
-                ]}
-              >
-                {inventory.map((a) => (
-                  <tr key={a.id} onClick={() => pick(a)}>
-                    <td>
-                      <button>{a.name}</button>
-                    </td>
-                    <td>{a.platform}</td>
-                    <td>{a.source}</td>
-                    <td>{a.canonical || "—"}</td>
-                    <td>
-                      {
-                        data.rows.filter(
-                          (r) => r.asset_id === a.id && r.state !== "Resolved",
-                        ).length
-                      }
-                    </td>
-                  </tr>
-                ))}
-              </Table>
-            </section>
+            <Inventory {...{ data, inventory, pick, busy, load }} />
           ) : (
             <>
               <p>
@@ -913,7 +1005,12 @@ function App() {
                   {demo
                     ? "Simulated data"
                     : data.providers.filter(
-                        (s) => s.stamp && s.mode !== "Unconfigured" && !s.error,
+                        (s) =>
+                          s.stamp &&
+                          Date.now() - Date.parse(s.stamp) < 36 * 3600000 &&
+                          !s.paused &&
+                          s.mode !== "Unconfigured" &&
+                          !s.error,
                       ).length +
                       " of " +
                       data.providers.length +
@@ -1467,22 +1564,43 @@ function App() {
         <Modal close={() => edit("")}>
           <h2>{config}</h2>
           <p>
-            Enter all fields to replace settings. Saved values are never
-            displayed.
+            Enter all fields to save settings. Saved values are never displayed.
           </p>
           <form
             method="post"
             autoComplete="off"
             onSubmit={(e) => {
               e.preventDefault();
+              const form = new FormData(e.currentTarget);
+              const create = config.endsWith(" / ");
+              const account = String(form.get("account") || "").trim();
+              form.delete("account");
               load("config", {
-                source: config,
-                action: "save",
-                config: Object.fromEntries(new FormData(e.currentTarget)),
+                source: create ? config + account : config,
+                action:
+                  (e.nativeEvent as SubmitEvent).submitter?.getAttribute(
+                    "value",
+                  ) === "test"
+                    ? "test"
+                    : create
+                      ? "create"
+                      : "save",
+                config: Object.fromEntries(form),
               });
             }}
           >
-            {fields[config].map(([k, label, hint]) => (
+            {config.endsWith(" / ") && (
+              <label>
+                Account name
+                <input
+                  name="account"
+                  required
+                  maxLength={50}
+                  placeholder="Production"
+                />
+              </label>
+            )}
+            {fields[config.split(" / ")[0]].map(([k, label, hint]) => (
               <label key={k}>
                 {label}
                 <input
@@ -1497,7 +1615,10 @@ function App() {
             <button className="primary" disabled={busy}>
               Save encrypted
             </button>
-            <p>{msg}</p>
+            <button value="test" disabled={busy}>
+              Test connection
+            </button>
+            <p>{busy ? "Working…" : msg}</p>
           </form>
         </Modal>
       )}
@@ -1618,6 +1739,14 @@ function App() {
                 </p>
               ))}
           </details>
+          <h2>Ownership</h2>
+          {Object.entries(attributes).map(([k, label]) => (
+            <p key={k}>
+              {label} · {asset[k as keyof typeof attributes] || "Unassigned"}
+            </p>
+          ))}
+          {asset.cloud_tags && <p>AWS tags · {asset.cloud_tags}</p>}
+          <Assign {...{ data, busy, load }} ids={[asset.id]} single />
           <h2>Asset context</h2>
           {admin ? (
             <form
@@ -1748,6 +1877,8 @@ function App() {
                 {r.component ? " · " + r.component : ""}
               </p>
               <RiskDetail {...{ r, data, load, busy }} />
+              {r.software && <p>Software · {r.software}</p>}
+              {r.guidance && <p>Remediation · {r.guidance}</p>}
               <p>{r.detail || "No additional description provided."}</p>
               <p>
                 First seen {date(r.first_seen)}

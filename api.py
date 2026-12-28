@@ -10,20 +10,18 @@ from pydantic import BaseModel, SecretStr
 from typing import Literal
 from platform_db import migrate, db, reconcile, dict_row
 from sources import sources
+import re, ownership
 import vault, intelligence, datetime as dt
 
 lock = threading.Lock()
 
 
 def sync(source):
-    key, fetch = sources[source]
+    key, fetch = sources[provider(source)]
     with db() as c:
-        if (
-            not os.getenv(key)
-            and not c.execute(
-                "select 1 from connectors where source=%s", (source,)
-            ).fetchone()
-        ):
+        if (source not in sources or not os.getenv(key)) and not c.execute(
+            "select 1 from connectors where source=%s", (source,)
+        ).fetchone():
             return
         run = c.execute(
             "insert into runs(source) values(%s) returning id", (source,)
@@ -57,24 +55,90 @@ def sync(source):
     return True
 
 
+def provider(source):
+    base, sep, label = source.partition(" / ")
+    if base not in sources or (
+        sep and not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9 ._-]{0,49}", label)
+    ):
+        raise HTTPException(400, "Invalid connector name.")
+    return base
+
+
+def connections(c):
+    stored = dict(c.execute("select source,updated_at from connectors").fetchall())
+    schedules = {
+        n: (h, p, e)
+        for n, h, p, e in c.execute("select source,hour,paused,expires from schedules")
+    }
+    status = {s: (t, e) for s, t, e in c.execute("select * from sync")}
+    running = {
+        s for (s,) in c.execute("select source from runs where finished is null")
+    }
+    result = []
+    for name in dict.fromkeys(
+        [*sources, *sorted(stored), *sorted(status), *sorted(schedules)]
+    ):
+        base = name.split(" / ")[0]
+        if base not in sources:
+            continue
+        mode = (
+            "Encrypted"
+            if name in stored
+            else "Environment"
+            if name == base and os.getenv(sources[base][0])
+            else "Unconfigured"
+        )
+        hour, paused, expires = schedules.get(name, (0, False, None))
+        stamp, error = status.get(name, ("", "Pending"))
+        result.append(
+            dict(
+                source=name,
+                mode=mode,
+                hour=hour,
+                paused=paused,
+                expires=expires,
+                updated=stored.get(name),
+                stamp=stamp,
+                error=error,
+                running=name in running,
+            )
+        )
+    return result
+
+
 def schedule(stop):
+    import logging
+
+    first = True
+    refreshed = None
     while not stop.is_set():
-        for source in sources:
-            try:
-                with lock:
-                    sync(source)
-            except Exception:
-                import logging
-
-                logging.error("Database unavailable for %s", source)
-        for name in intelligence.urls:
-            try:
-                intelligence.refresh(name)
-            except Exception:
-                import logging
-
-                logging.error("Feed refresh failed for %s", name)
-        stop.wait(86400 - time.time() % 86400)
+        now = dt.datetime.now(dt.timezone.utc)
+        try:
+            with db() as c:
+                providers = connections(c)
+                last = dict(
+                    c.execute(
+                        "select source,max(started) from runs group by source"
+                    ).fetchall()
+                )
+            for item in providers:
+                source = item["source"]
+                if item["paused"] or item["mode"] == "Unconfigured":
+                    continue
+                slot = now.replace(hour=item["hour"], minute=0, second=0, microsecond=0)
+                if slot > now:
+                    slot -= dt.timedelta(days=1)
+                if first or source not in last or last[source] < slot:
+                    with lock:
+                        sync(source)
+            first = False
+            if refreshed != now.date():
+                for name in intelligence.urls:
+                    intelligence.refresh(name)
+                refreshed = now.date()
+        except Exception:
+            logging.error("Scheduled job failed. Retrying in one minute.")
+        stop.wait(60)
 
 
 @asynccontextmanager
@@ -136,26 +200,10 @@ def snapshot(user=Depends(role)):
         def read(q):
             return c.cursor(row_factory=dict_row).execute(q).fetchall()
 
-        configured = {s for (s,) in c.execute("select source from connectors")}
-        status = {row["source"]: row for row in read("select * from sync")}
-        providers = []
-        for name, (key, _) in sources.items():
-            mode = (
-                "Encrypted"
-                if name in configured
-                else "Environment"
-                if os.getenv(key)
-                else "Unconfigured"
-            )
-            providers.append(
-                dict(
-                    **status.get(name, dict(source=name, stamp="", error="Pending")),
-                    mode=mode,
-                )
-            )
         return dict(
             role=user,
-            providers=providers,
+            providers=connections(c),
+            rules=read("select * from ownership_rules order by id"),
             **intelligence.snapshot(
                 c,
                 read,
@@ -170,8 +218,41 @@ def snapshot(user=Depends(role)):
         )
 
 
+app.post("/api/ownership", dependencies=[Depends(admin)])(ownership.update)
+app.post("/api/rules/{rule_id}/remove", dependencies=[Depends(admin)])(ownership.remove)
+
+
+class Schedule(BaseModel):
+    source: str
+    hour: int
+    paused: bool
+    expires: dt.date | None = None
+
+
+@app.post("/api/schedule", dependencies=[Depends(admin)])
+def set_schedule(body: Schedule):
+    provider(body.source)
+    if not 0 <= body.hour <= 23:
+        raise HTTPException(400, "Choose an hour between 0 and 23 UTC.")
+    with db() as c:
+        c.execute(
+            """insert into schedules values(%s,%s,%s,%s) on conflict(source) do update set hour=excluded.hour,paused=excluded.paused,expires=excluded.expires""",
+            (body.source, body.hour, body.paused, body.expires),
+        )
+        c.execute(
+            "insert into audit(source,action) values (%s,%s)",
+            (
+                body.source,
+                "Paused daily imports"
+                if body.paused
+                else f"Daily at {body.hour}:00 UTC",
+            ),
+        )
+    return {"message": "Schedule updated."}
+
+
 class Change(BaseModel):
-    action: Literal["save", "remove", "sync"]
+    action: Literal["save", "remove", "sync", "test", "create"]
     source: str
     config: dict[str, SecretStr] = {}
 
@@ -179,13 +260,39 @@ class Change(BaseModel):
 @app.post("/api/config", dependencies=[Depends(admin)])
 def change(body: Change):
     source = body.source
-    if source not in sources:
-        raise HTTPException(400, "Unknown source")
+    base = provider(source)
     if not lock.acquire(False):
         raise HTTPException(409, "Sync in progress. Try again later.")
     try:
         with db() as c:
-            if body.action == "save":
+            if body.action == "test":
+                cfg = (
+                    {k: v.get_secret_value() for k, v in body.config.items()}
+                    if body.config
+                    else vault.load(c, source)
+                )
+                try:
+                    if cfg:
+                        vault.validate(source, cfg)
+                    elif source != base or not os.getenv(sources[base][0]):
+                        raise ValueError
+                    fetch = sources[base][1]
+                    total = sum(1 for _ in (fetch(cfg) if cfg else fetch()))
+                except Exception as e:
+                    raise HTTPException(
+                        400,
+                        "Connection test failed ("
+                        + type(e).__name__
+                        + "). Check credentials, permissions and scope.",
+                    )
+                return {
+                    "message": f"Read succeeded. {total} observations returned. Nothing saved."
+                }
+            if body.action in ("save", "create"):
+                if body.action == "create" and (
+                    source == base or any(s["source"] == source for s in connections(c))
+                ):
+                    raise HTTPException(409, "Use a unique account name.")
                 try:
                     vault.store(
                         c,
@@ -207,6 +314,7 @@ def change(body: Change):
             return {"message": "Import failed. Check sync history."}
         return {
             "message": {
+                "create": "Account added.",
                 "save": "Saved. Run a sync to import findings.",
                 "remove": "Removed. Existing records retained.",
                 "sync": "Import complete.",

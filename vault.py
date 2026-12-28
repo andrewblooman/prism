@@ -39,6 +39,7 @@ def cipher():
 
 
 def validate(source, config):
+    source = source.split(" / ", 1)[0]
     if not isinstance(config, dict) or set(config) != set(fields[source]):
         raise ValueError
     for v in config.values():
