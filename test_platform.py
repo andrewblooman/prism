@@ -58,3 +58,41 @@ class Platform(unittest.TestCase):
             [e["state"] for e in data["events"]], ["Reopened", "Resolved", "Open"]
         )
         self.assertEqual(len(data["runs"]), 5)
+
+    def test_risk(self):
+        import datetime as dt
+
+        with api.db() as c:
+            c.execute("insert into kev values ('CVE-2024-1234',current_date,'Fix it')")
+            c.execute("insert into epss values ('CVE-2024-1234',0.4)")
+
+        def current():
+            return api.snapshot("admin")["rows"][0]
+
+        r = current()
+        self.assertEqual(r["score"], 61)
+        api.context(r["asset_id"], api.Context(critical=True, exposed=True))
+        self.assertEqual(current()["score"], 81)
+        today = dt.datetime.now(dt.timezone.utc).date()
+        body = api.Acceptance(
+            expires=today + dt.timedelta(days=1), reason="planned maintenance"
+        )
+        api.accept(r["id"], body)
+        self.assertEqual(current()["sla"], "Accepted")
+        api.revoke(api.snapshot("admin")["exceptions"][0]["id"])
+        self.assertEqual(current()["sla"], "On track")
+        api.accept(r["id"], body)
+        with api.db() as c:
+            api.reconcile(c, "AWS Inspector", [])
+        self.assertEqual(current()["sla"], "Resolved")
+        with api.db() as c:
+            api.reconcile(
+                c,
+                "AWS Inspector",
+                [finding("a", "Servers", "Linux", "CVE-2024-1234", "title", "High")],
+            )
+        self.assertEqual(current()["sla"], "On track")
+        api.revoke(api.snapshot("admin")["exceptions"][0]["id"])
+        with api.db() as c:
+            c.execute("update events set at=now()-interval '40 days'")
+        self.assertEqual(current()["sla"], "Overdue")

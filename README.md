@@ -73,3 +73,15 @@ In Asset inventory assign an identical shared ID to verified aliases. Clear it t
 Prism.html is a standalone sample using the previous interface. Regenerate with `python3 preview.py` without DATABASE_URL. Run `PORT=8769 python3 app.py` to serve that demo with SQLite.
 
 Run `npm test` for historical calculations. Run `.venv/bin/python -m unittest` with DATABASE_URL pointing to a test database for migration, reconciliation and vault tests in isolated schemas. Without it only fixture tests run. Build the live UI with `npm run build`. For the legacy sample test install jsdom@25.0.1 with npm --no-save and run node test.cjs.
+
+## Risk and reporting
+
+Prism downloads the [CISA Known Exploited Vulnerabilities catalogue](https://www.cisa.gov/known-exploited-vulnerabilities-catalog) and [FIRST EPSS data](https://www.first.org/epss/data_stats) at startup and after daily provider imports. It matches CVE identifiers locally. The last successful snapshot remains available after a failed refresh. Threat intelligence shows feed publication dates and refresh errors. Refresh the dashboard to see updates.
+
+Scores are a local prioritisation heuristic. Severity contributes 40/30/20/10 for Critical/High/Medium/Low. KEV membership adds 25. The highest matched EPSS probability contributes up to 15. Business criticality and internet exposure each add 10. Set those flags on individual source assets in Asset inventory. Missing signals contribute zero. A low score with missing inputs should be reviewed. The score is not an exploitation probability.
+
+SLA compliance measures currently open source observations before correlation. Defaults are 7/30/60/90 calendar days from first detection or most recent reopening. An admin can change targets for all open observations. Info and Unknown have no deadline. Due soon covers seven days. The within-target percentage excludes active acceptances. It is a point-in-time backlog measure, not historical compliance.
+
+Administrators can accept an individual observation with a reason and expiry date, or revoke the acceptance. The exception ends at the start of the expiry date in UTC. The original deadline still applies after expiry. Resolution ends acceptance and reopening starts a new SLA interval. The shared admin role provides no individual attribution or second approver.
+
+Executive report supports browser print or Save as PDF. CSV exports contain one row per matching source observation, including evidence behind correlated findings. Treat exports as sensitive. The read-only demo uses synthetic scores and dates.

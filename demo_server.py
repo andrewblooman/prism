@@ -1,7 +1,7 @@
 """Read-only React preview. Uses only the built-in sample generator."""
 
 import datetime as dt
-import random
+import random, intelligence
 from pathlib import Path
 from fastapi import FastAPI
 from fastapi.responses import HTMLResponse
@@ -71,7 +71,33 @@ def demo():
     providers = [
         dict(source=s, mode="Simulated", stamp=now, error="") for s in samples.sources
     ]
+    for a in assets.values():
+        a.update(critical=a["id"] % 4 == 0, exposed=a["id"] % 5 == 0)
+    ids = sorted({i for r in rows for i in intelligence.cve.findall(r["code"])})
+    exceptions = [
+        dict(
+            id=1,
+            observation=next(r["id"] for r in rows if r["state"] == "Open"),
+            reason="Simulated maintenance window",
+            created=now,
+            expires=now.date() + dt.timedelta(days=10),
+            revoked=None,
+        )
+    ]
+    intelligence.enrich(
+        rows,
+        list(assets.values()),
+        events,
+        intelligence.defaults,
+        {i: dict(added=now.date(), action="Simulated advisory") for i in ids[:2]},
+        {i: rng.random() for i in ids},
+        exceptions,
+        now,
+    )
     return dict(
+        targets=intelligence.defaults,
+        feeds=[],
+        exceptions=exceptions,
         role="Demo",
         providers=providers,
         assets=list(assets.values()),
